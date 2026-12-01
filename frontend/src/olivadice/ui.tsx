@@ -40,7 +40,7 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
       {request && (
         <div
           className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-4"
-          onMouseDown={event => {
+          onPointerDown={event => {
             if (event.target === event.currentTarget) close(false);
           }}
         >
@@ -50,7 +50,8 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
             aria-labelledby="confirm-title"
             aria-describedby="confirm-message"
             className={
-              'w-full max-w-md rounded-2xl border bg-card p-6 text-card-foreground ' + 'shadow-2xl'
+              'max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border bg-card p-5 ' +
+              'text-card-foreground shadow-2xl sm:p-6'
             }
           >
             <h2
@@ -61,11 +62,13 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
             </h2>
             <p
               id="confirm-message"
-              className="mt-3 whitespace-pre-line text-sm leading-6 text-muted-foreground"
+              className={
+                'mt-3 break-words whitespace-pre-line text-sm leading-6 text-muted-foreground'
+              }
             >
               {request.message}
             </p>
-            <div className="mt-6 flex justify-end gap-2">
+            <div className="mt-6 flex flex-wrap justify-end gap-2">
               <Button
                 variant="outline"
                 onClick={() => close(false)}
@@ -91,6 +94,14 @@ export function useConfirm(): ConfirmFunction {
   const confirm = React.useContext(ConfirmContext);
   if (!confirm) throw new Error('useConfirm must be used within ConfirmProvider');
   return confirm;
+}
+
+export function scrollIntoViewOnMobile(target: HTMLElement | null) {
+  if (typeof window === 'undefined' || window.innerWidth >= 1024 || !target) return;
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  window.requestAnimationFrame(() => {
+    target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+  });
 }
 
 export function SearchField({
@@ -149,7 +160,7 @@ export function Notice({
     <div
       role={error ? 'alert' : 'status'}
       className={
-        `mb-5 flex items-start gap-2 rounded-lg border px-4 py-3 text-sm` +
+        `mb-5 flex items-start gap-2 rounded-lg border px-3 py-3 text-sm sm:px-4 ` +
         `${
           error
             ? 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900 ' +
@@ -164,10 +175,10 @@ export function Notice({
       ) : (
         <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
       )}
-      <span className="flex-1">{message}</span>
+      <span className="min-w-0 flex-1 break-words">{message}</span>
       <button
         onClick={onClose}
-        className="text-xs underline"
+        className="shrink-0 whitespace-nowrap text-xs underline"
       >
         关闭
       </button>
@@ -186,17 +197,23 @@ export function SectionTitle({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-      <div>
+    <div
+      className={
+        'mb-5 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between'
+      }
+    >
+      <div className="min-w-0 flex-1 sm:basis-[240px]">
         {eyebrow && (
           <div className="mb-1 text-[11px] font-bold uppercase tracking-[0.16em] text-brand-600">
             {eyebrow}
           </div>
         )}
-        <h2 className="text-xl font-semibold tracking-tight">{title}</h2>
-        {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
+        <h2 className="break-words text-xl font-semibold tracking-tight">{title}</h2>
+        {description && (
+          <p className="mt-1 break-words text-sm text-muted-foreground">{description}</p>
+        )}
       </div>
-      {action}
+      {action && <div className="max-w-full shrink-0">{action}</div>}
     </div>
   );
 }
@@ -219,6 +236,7 @@ export function Select({
   className = '',
   placeholder,
   placement = 'bottom',
+  align = 'left',
 }: {
   value: string;
   options: SelectOption[];
@@ -228,6 +246,7 @@ export function Select({
   className?: string;
   placeholder?: string;
   placement?: 'top' | 'bottom';
+  align?: 'left' | 'right';
 }) {
   const [open, setOpen] = React.useState(false);
   const [active, setActive] = React.useState(-1);
@@ -237,11 +256,11 @@ export function Select({
 
   React.useEffect(() => {
     if (!open) return;
-    const onPointerDown = (event: MouseEvent) => {
+    const onPointerDown = (event: PointerEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
     };
-    document.addEventListener('mousedown', onPointerDown);
-    return () => document.removeEventListener('mousedown', onPointerDown);
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
   }, [open]);
 
   const commit = (next: string) => {
@@ -284,7 +303,7 @@ export function Select({
   return (
     <div
       ref={rootRef}
-      className={`relative ${className}`}
+      className={`relative min-w-0 ${className}`}
     >
       <button
         type="button"
@@ -304,7 +323,7 @@ export function Select({
           `hover:bg-accent focus:ring-2 focus:ring-brand-300`
         }
       >
-        <span className={`truncate ${current ? '' : 'text-muted-foreground'}`}>
+        <span className={`min-w-0 flex-1 truncate ${current ? '' : 'text-muted-foreground'}`}>
           {current?.label ?? placeholder ?? ''}
         </span>
         <ChevronDown
@@ -318,8 +337,9 @@ export function Select({
           role="listbox"
           aria-label={ariaLabel}
           className={
-            `absolute z-50 max-h-64 w-full min-w-max overflow-y-auto rounded-lg ` +
-            `border bg-popover p-1 text-popover-foreground shadow-lg` +
+            `absolute z-50 max-h-64 w-max min-w-full max-w-[calc(100vw-2rem)] overflow-y-auto ` +
+            `rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg ` +
+            `${align === 'right' ? 'right-0' : 'left-0'} ` +
             `${placement === 'top' ? 'bottom-full mb-1' : 'top-full mt-1'}`
           }
         >
@@ -335,7 +355,7 @@ export function Select({
               }}
               className={
                 `flex w-full cursor-pointer items-center justify-between gap-3 ` +
-                `rounded-md px-3 py-2 text-left text-sm` +
+                `rounded-md px-3 py-2 text-left text-sm ` +
                 `${
                   option.disabled
                     ? 'cursor-not-allowed opacity-50'
@@ -345,7 +365,7 @@ export function Select({
                 }`
               }
             >
-              <span className="truncate">{option.label}</span>
+              <span className="min-w-0 flex-1 truncate">{option.label}</span>
               {option.value === value && <Check className="h-4 w-4 shrink-0 text-brand-600" />}
             </button>
           ))}

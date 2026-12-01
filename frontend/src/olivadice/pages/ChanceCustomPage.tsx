@@ -23,7 +23,15 @@ import {
   type ChanceRule,
 } from '../api';
 import { ChanceEditor } from '../chanceHighlight';
-import { Busy, Empty, SearchField, SectionTitle, Select, useConfirm } from '../ui';
+import {
+  Busy,
+  Empty,
+  SearchField,
+  SectionTitle,
+  Select,
+  scrollIntoViewOnMobile,
+  useConfirm,
+} from '../ui';
 
 type Props = {
   token: string;
@@ -75,6 +83,8 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
   const [exportKeys, setExportKeys] = React.useState<string[]>([]);
   const fileRef = React.useRef<HTMLInputElement>(null);
   const listRef = React.useRef<HTMLDivElement>(null);
+  const editorRef = React.useRef<HTMLDivElement>(null);
+  const scrollToEditorOnMobile = () => scrollIntoViewOnMobile(editorRef.current);
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -137,12 +147,14 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
     if (!(await discardRule())) return;
     setCreating(false);
     setSelected(key);
+    scrollToEditorOnMobile();
   };
   const create = async () => {
     if (!(await discardRule())) return;
     setCreating(true);
     setSelected('');
     setDraft(emptyRule());
+    scrollToEditorOnMobile();
   };
   const changeTab = async (next: Tab) => {
     if (next === tab) return;
@@ -431,8 +443,8 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
               新增规则
             </Button>
           </div>
-          <div className="grid min-h-[620px] gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
-            <Card className="flex min-h-0 flex-col overflow-hidden border-slate-200 shadow-sm">
+          <div className="grid gap-4 lg:min-h-[620px] lg:grid-cols-[340px_minmax(0,1fr)]">
+            <Card className="flex min-h-0 min-w-0 flex-col overflow-hidden border-slate-200 shadow-sm">
               <div className="space-y-3 border-b p-4">
                 <SearchField
                   value={query}
@@ -448,7 +460,7 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
               </div>
               <div
                 ref={listRef}
-                className="max-h-[650px] flex-1 overflow-y-auto p-2"
+                className="max-h-[300px] flex-1 overflow-y-auto p-2 sm:max-h-[380px] lg:max-h-[650px]"
               >
                 {pageItems.length ? (
                   pageItems.map(item => (
@@ -456,7 +468,7 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
                       key={item.key}
                       onClick={() => void choose(item.key)}
                       className={
-                        `mb-1 w-full rounded-lg px-3 py-3 text-left` +
+                        `mb-1 w-full rounded-lg px-3 py-3 text-left ` +
                         `${
                           selected === item.key && !creating
                             ? 'bg-brand-50 text-brand-800 ring-1 ring-brand-200'
@@ -468,7 +480,9 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
                         <span className="min-w-0 flex-1 truncate text-sm font-medium">
                           {item.key}
                         </span>
-                        <span className="text-[10px] text-muted-foreground">P{item.priority}</span>
+                        <span className="shrink-0 text-[10px] text-muted-foreground">
+                          P{item.priority}
+                        </span>
                       </div>
                       <p className="mt-1 truncate text-xs text-muted-foreground">
                         {matchTypeLabels[item.matchType]}
@@ -498,7 +512,7 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
                     : '0'}{' '}
                   / {filtered.length}
                 </span>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                   <Button
                     size="sm"
                     variant="outline"
@@ -510,7 +524,7 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
                   <Select
                     ariaLabel="程心规则页码"
                     size="sm"
-                    className="w-24"
+                    className="w-20 sm:w-24"
                     placement="top"
                     value={String(currentPage)}
                     onChange={value => void goToPage(Number(value))}
@@ -530,27 +544,33 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
                 </div>
               </div>
             </Card>
-            <Card className="border-slate-200 shadow-sm">
-              <CardContent className="p-5 md:p-7">
+            <Card
+              ref={editorRef}
+              className="min-w-0 scroll-mt-28 border-slate-200 shadow-sm"
+            >
+              <CardContent className="p-4 sm:p-5 md:p-7">
                 {creating || active ? (
                   <>
-                    <div className="flex items-center justify-between gap-3">
-                      <div>
+                    <div className="flex flex-wrap items-start justify-between gap-2 sm:gap-3">
+                      <div className="min-w-0 flex-1">
                         <div className="text-xs font-semibold text-brand-600">
                           {creating ? '新增回复规则' : '编辑回复规则'}
                         </div>
-                        <h3 className="mt-1 text-lg font-semibold">
+                        <h3 className="mt-1 break-all text-base font-semibold sm:text-lg">
                           {creating ? '设置触发条件和回复' : active?.key}
                         </h3>
                       </div>
                       <span
-                        className={'rounded-full bg-muted px-3 py-1 text-xs text-muted-foreground'}
+                        className={
+                          'shrink-0 whitespace-nowrap rounded-full bg-muted px-3 py-1 text-xs ' +
+                          'text-muted-foreground'
+                        }
                       >
                         回复 {draft.value.length} 字
                       </span>
                     </div>
                     <div className="mt-6 grid gap-4 md:grid-cols-2">
-                      <label className="text-sm font-medium">
+                      <label className="min-w-0 text-sm font-medium">
                         关键词
                         <Input
                           className="mt-2 font-mono"
@@ -561,7 +581,7 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
                           }
                         />
                       </label>
-                      <label className="text-sm font-medium">
+                      <label className="min-w-0 text-sm font-medium">
                         优先级
                         <Input
                           className="mt-2"
@@ -572,7 +592,7 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
                           }
                         />
                       </label>
-                      <label className="text-sm font-medium">
+                      <label className="min-w-0 text-sm font-medium">
                         匹配方式
                         <Select
                           className="mt-2"
@@ -589,7 +609,7 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
                           }))}
                         />
                       </label>
-                      <label className="text-sm font-medium">
+                      <label className="min-w-0 text-sm font-medium">
                         触发场景
                         <Select
                           className="mt-2"
@@ -607,7 +627,7 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
                         />
                       </label>
                     </div>
-                    <label className="mt-4 block text-sm font-medium">
+                    <label className="mt-4 block min-w-0 text-sm font-medium">
                       分群 / 分人
                       <Input
                         className="mt-2 font-mono"
@@ -621,10 +641,10 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
                         填写 1 表示不限；多个群号或用户 ID 使用 * 分隔。
                       </span>
                     </label>
-                    <label className="mt-4 block text-sm font-medium">
+                    <label className="mt-4 block min-w-0 text-sm font-medium">
                       回复内容
                       <ChanceEditor
-                        className="min-h-[260px]"
+                        className="min-h-[220px] sm:min-h-[260px]"
                         value={draft.value}
                         maxLength={20000}
                         onChange={next => setDraft(value => ({ ...value, value: next }))}
@@ -664,12 +684,12 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
 
       {tab === 'defaults' && (
         <Card className="border-slate-200 shadow-sm">
-          <CardContent className="p-5 md:p-7">
+          <CardContent className="p-4 sm:p-5 md:p-7">
             <div className="grid gap-5 lg:grid-cols-2">
               {state.defaults.map(item => (
                 <label
                   key={item.key}
-                  className="text-sm font-medium"
+                  className="min-w-0 text-sm font-medium"
                 >
                   {item.label}
                   <ChanceEditor
@@ -679,7 +699,7 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
                     onChange={next => setDefaultDraft(value => ({ ...value, [item.key]: next }))}
                   />
                   {bot !== 'unity' && (
-                    <span className="mt-1 block text-xs font-normal text-muted-foreground">
+                    <span className="mt-1 block break-words text-xs font-normal text-muted-foreground">
                       {item.inherited
                         ? `当前为空，实际使用全局值：${item.effective || '空'}`
                         : '当前账号已覆盖全局值'}
@@ -725,12 +745,12 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
               {state.packages.map(item => (
                 <Card
                   key={item.name}
-                  className="border-slate-200 shadow-sm"
+                  className="min-w-0 border-slate-200 shadow-sm"
                 >
-                  <CardContent className="p-5">
+                  <CardContent className="p-4 sm:p-5">
                     <div className="flex items-start gap-3">
-                      <Package className="mt-0.5 h-5 w-5 text-brand-600" />
-                      <div className="min-w-0">
+                      <Package className="mt-0.5 h-5 w-5 shrink-0 text-brand-600" />
+                      <div className="min-w-0 flex-1">
                         <div className="break-all font-semibold">{item.name}</div>
                         <div className="mt-1 text-xs text-muted-foreground">
                           {item.author || '未知作者'} · {item.version || '无版本'} ·{' '}
@@ -738,7 +758,7 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
                         </div>
                       </div>
                     </div>
-                    <p className="mt-3 min-h-10 text-sm text-muted-foreground">
+                    <p className="mt-3 min-h-10 break-words text-sm text-muted-foreground">
                       {item.description || '没有说明'}
                     </p>
                     <div className="mt-4 flex flex-wrap gap-2">
@@ -782,13 +802,13 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
             />
           )}
           <Card className="border-slate-200 shadow-sm">
-            <CardContent className="p-5 md:p-7">
+            <CardContent className="p-4 sm:p-5 md:p-7">
               <h3 className="font-semibold">制作并导出 CCPK</h3>
               <p className="mt-1 text-sm text-muted-foreground">
                 从当前范围选择规则，生成可由 ChanceCustom 导入的回复包。
               </p>
               <div className="mt-5 grid gap-4 md:grid-cols-3">
-                <label className="text-sm font-medium">
+                <label className="min-w-0 text-sm font-medium">
                   包名称
                   <Input
                     className="mt-2"
@@ -799,7 +819,7 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
                     }
                   />
                 </label>
-                <label className="text-sm font-medium">
+                <label className="min-w-0 text-sm font-medium">
                   作者
                   <Input
                     className="mt-2"
@@ -810,7 +830,7 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
                     }
                   />
                 </label>
-                <label className="text-sm font-medium">
+                <label className="min-w-0 text-sm font-medium">
                   版本
                   <Input
                     className="mt-2"
@@ -822,7 +842,7 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
                   />
                 </label>
               </div>
-              <label className="mt-4 block text-sm font-medium">
+              <label className="mt-4 block min-w-0 text-sm font-medium">
                 说明
                 <Textarea
                   className="mt-2 min-h-20"
@@ -834,7 +854,7 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
                 />
               </label>
               <div className="mt-5 flex flex-wrap items-center gap-2">
-                <div className="min-w-[240px] flex-1">
+                <div className="w-full min-w-0 flex-1 sm:w-auto sm:min-w-[240px]">
                   <SearchField
                     value={packageQuery}
                     onChange={setPackageQuery}
@@ -874,11 +894,12 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
                     >
                       <input
                         type="checkbox"
+                        className="shrink-0"
                         checked={exportKeys.includes(item.key)}
                         onChange={() => toggleExport(item.key)}
                       />
                       <span className="min-w-0 flex-1 truncate">{item.key}</span>
-                      <span className="text-xs text-muted-foreground">
+                      <span className="shrink-0 text-xs text-muted-foreground">
                         {matchTypeLabels[item.matchType]}
                       </span>
                     </label>
@@ -887,7 +908,7 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
                   <Empty title="没有匹配的规则" />
                 )}
               </div>
-              <div className="mt-4 flex items-center justify-between gap-3">
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
                 <span className="text-sm text-muted-foreground">
                   已选择 {exportKeys.length} 条规则
                 </span>

@@ -63,8 +63,15 @@
     @apply border-border;
   }
 
+  html,
+  body {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
   body {
     @apply bg-background text-foreground;
+    overflow-x: clip;
     font-feature-settings:
       'rlig' 1,
       'calt' 1;
@@ -288,6 +295,8 @@
    Nesting depth recolors brackets and names; unmatched openers stay muted. */
 .syntax-stack {
   position: relative;
+  min-width: 0;
+  max-width: 100%;
 }
 .syntax-stack > .syntax-highlight,
 .syntax-stack > .syntax-editor,
@@ -302,24 +311,51 @@
   font-family:
     'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 0.875rem;
+  font-style: normal;
   font-weight: 400;
+  font-stretch: normal;
+  font-variant: normal;
   font-kerning: none;
   font-variant-ligatures: none;
+  font-feature-settings: normal;
+  text-rendering: auto;
+  text-align: left;
+  hyphens: none;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
   line-height: 1.5rem;
   letter-spacing: 0;
+  word-spacing: 0;
+  text-indent: 0;
+  text-transform: none;
   white-space: pre-wrap;
   overflow-wrap: break-word;
   word-break: break-word;
   tab-size: 4;
-  overflow: auto;
-  scrollbar-gutter: stable;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: auto;
 }
+@media (max-width: 639.9px) {
+  .syntax-stack > .syntax-highlight,
+  .syntax-stack > .syntax-editor,
+  .syntax-editor,
+  .chance-editor {
+    font-size: 1rem;
+    line-height: 1.625rem;
+  }
+}
+.syntax-stack > .syntax-highlight,
 .syntax-highlight {
   position: absolute;
-  inset: 0;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
   pointer-events: none;
   background: transparent;
   border-color: transparent;
+  overflow: hidden;
   scrollbar-width: none;
 }
 .syntax-highlight::-webkit-scrollbar {

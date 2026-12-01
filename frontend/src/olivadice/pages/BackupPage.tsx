@@ -121,9 +121,9 @@ export function BackupPage({ token, notify }: Props) {
         <Busy />
       ) : !state?.available ? (
         <Card className="border-amber-200 bg-amber-50">
-          <CardContent className="flex gap-3 p-6 text-sm text-amber-900">
+          <CardContent className="flex gap-3 p-4 text-sm text-amber-900 sm:p-6">
             <Archive className="h-5 w-5 shrink-0" />
-            <div>
+            <div className="min-w-0 flex-1">
               <div className="font-semibold">未加载 OlivaDiceMaster</div>
               <p className="mt-1 text-amber-800">
                 自动备份依赖 OlivaDiceMaster。加载此插件后重新打开页面即可管理。
@@ -178,13 +178,13 @@ export function BackupPage({ token, notify }: Props) {
             </Button>
           </div>
           <Card className="max-w-2xl border-slate-200 shadow-sm">
-            <CardContent className="space-y-5 p-6">
-              <div className="flex items-center justify-between border-b pb-5">
-                <div>
+            <CardContent className="space-y-5 p-4 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-5">
+                <div className="min-w-0 flex-1">
                   <div className="font-medium">启用自动备份</div>
                   <p className="mt-1 text-xs text-slate-500">由 OlivaDiceMaster 按计划执行</p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex shrink-0 items-center gap-2">
                   <Button
                     size="icon"
                     variant="ghost"
@@ -294,12 +294,13 @@ function Field({
   children: React.ReactNode;
 }) {
   return (
-    <div>
-      <div className="mb-2 flex items-center justify-between">
+    <div className="min-w-0">
+      <div className="mb-2 flex items-center justify-between gap-2">
         <span className="text-sm font-medium">{label}</span>
         <Button
           size="icon"
           variant="ghost"
+          className="shrink-0"
           title={`恢复${label}默认值`}
           onClick={reset}
         >

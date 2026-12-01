@@ -5,7 +5,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { api, botQuery, readJsonFile, saveJsonFile, type HelpDoc } from '../api';
-import { Busy, Empty, SearchField, SectionTitle, useConfirm } from '../ui';
+import { Busy, Empty, SearchField, SectionTitle, scrollIntoViewOnMobile, useConfirm } from '../ui';
 
 type StatusFilter = 'all' | 'modified' | 'unmodified' | 'custom';
 
@@ -41,6 +41,8 @@ export function HelpPage({
   const [busy, setBusy] = React.useState(false);
   const inputRef = React.useRef<HTMLInputElement>(null);
   const listRef = React.useRef<HTMLDivElement>(null);
+  const editorRef = React.useRef<HTMLDivElement>(null);
+  const scrollToEditorOnMobile = () => scrollIntoViewOnMobile(editorRef.current);
   const load = React.useCallback(async () => {
     setLoading(true);
     try {
@@ -103,6 +105,7 @@ export function HelpPage({
       return;
     setCreating(false);
     setSelected(key);
+    scrollToEditorOnMobile();
   };
   const create = async () => {
     if (
@@ -118,6 +121,7 @@ export function HelpPage({
     setNewKey('');
     setDraft('');
     setCreating(true);
+    scrollToEditorOnMobile();
   };
   const save = async () => {
     const key = creating ? newKey.trim() : active?.key;
@@ -211,7 +215,7 @@ export function HelpPage({
         title="词条列表"
         description="维护 .help 可查询的词条；内置词条可覆盖，自定义词条可删除。导入导出只作用于当前账号。"
         action={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button
               size="sm"
               variant="outline"
@@ -233,7 +237,7 @@ export function HelpPage({
       {pageOnlyMaster && (
         <div
           className={
-            `mb-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm ` +
+            `mb-5 break-words rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm ` +
             `leading-6 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 ` +
             `dark:text-amber-100`
           }
@@ -244,7 +248,7 @@ export function HelpPage({
       {!pageOnlyMaster && masterHash && (
         <div
           className={
-            `mb-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm ` +
+            `mb-5 break-words rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm ` +
             `leading-6 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 ` +
             `dark:text-amber-100`
           }
@@ -282,9 +286,9 @@ export function HelpPage({
       {loading ? (
         <Busy />
       ) : (
-        <div className="grid min-h-[600px] gap-4 lg:grid-cols-[320px_minmax(0,1fr)]">
-          <Card className="overflow-hidden border-slate-200 shadow-sm">
-            <div className="space-y-3 border-b p-4">
+        <div className="grid gap-4 lg:min-h-[600px] lg:grid-cols-[320px_minmax(0,1fr)]">
+          <Card className="min-w-0 overflow-hidden border-slate-200 shadow-sm">
+            <div className="space-y-3 border-b p-3.5 sm:p-4">
               <SearchField
                 value={query}
                 onChange={value => updateFilter(value, statusFilter)}
@@ -292,7 +296,7 @@ export function HelpPage({
               />
               <div
                 className={
-                  'flex flex-wrap items-center justify-between gap-2 text-xs ' + 'text-slate-500'
+                  'flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500'
                 }
               >
                 <span>
@@ -334,7 +338,7 @@ export function HelpPage({
             </div>
             <div
               ref={listRef}
-              className="max-h-[620px] overflow-y-auto p-2"
+              className="max-h-[300px] overflow-y-auto p-2 sm:max-h-[380px] lg:max-h-[620px]"
             >
               {filtered.length ? (
                 filtered.slice(0, 200).map(doc => (
@@ -343,7 +347,7 @@ export function HelpPage({
                     onClick={() => void choose(doc.key)}
                     className={
                       `mb-1 flex w-full items-center justify-between gap-2 rounded-lg px-3 ` +
-                      `py-2.5 text-left text-sm` +
+                      `py-2.5 text-left text-sm ` +
                       `${
                         selected === doc.key && !creating
                           ? 'bg-brand-50 font-medium text-brand-800 ring-1 ring-brand-200'
@@ -351,7 +355,7 @@ export function HelpPage({
                       }`
                     }
                   >
-                    <span className="truncate">{doc.key}</span>
+                    <span className="min-w-0 truncate">{doc.key}</span>
                     {doc.modified && (
                       <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand-500" />
                     )}
@@ -367,12 +371,15 @@ export function HelpPage({
               )}
             </div>
           </Card>
-          <Card className="border-slate-200 shadow-sm">
-            <CardContent className="p-5 md:p-7">
+          <Card
+            ref={editorRef}
+            className="min-w-0 scroll-mt-28 border-slate-200 shadow-sm"
+          >
+            <CardContent className="p-4 sm:p-5 md:p-7">
               {creating || active ? (
                 <>
                   <div className="flex items-center gap-2 text-xs font-medium text-brand-600">
-                    <BookOpenText className="h-4 w-4" />
+                    <BookOpenText className="h-4 w-4 shrink-0" />
                     {creating ? '新建词条' : active?.default === null ? '自定义词条' : '内置词条'}
                   </div>
                   {creating ? (
@@ -392,9 +399,11 @@ export function HelpPage({
                       />
                     </div>
                   ) : (
-                    <h3 className="mt-3 break-all text-xl font-semibold">{active?.key}</h3>
+                    <h3 className="mt-3 break-all text-lg font-semibold sm:text-xl">
+                      {active?.key}
+                    </h3>
                   )}
-                  <div className="mt-6">
+                  <div className="mt-5 sm:mt-6">
                     <label
                       htmlFor="help-content"
                       className="mb-2 block text-sm font-medium"
@@ -403,7 +412,7 @@ export function HelpPage({
                     </label>
                     <Textarea
                       id="help-content"
-                      className="min-h-[350px] resize-y bg-white text-sm leading-6"
+                      className="min-h-[240px] resize-y bg-white text-base leading-6 sm:min-h-[350px] sm:text-sm"
                       value={draft}
                       maxLength={20000}
                       onChange={event => setDraft(event.target.value)}

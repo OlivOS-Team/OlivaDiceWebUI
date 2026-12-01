@@ -49,16 +49,17 @@ function SettingRow({
         'sm:flex-row sm:items-center sm:justify-between'
       }
     >
-      <div className="min-w-0 flex-1 pr-4">
-        <div className="text-sm font-medium text-slate-900">{item.label}</div>
-        <div className="mt-0.5 text-xs text-slate-500">
-          {item.description || <code>{item.key}</code>}
+      <div className="min-w-0 flex-1 sm:pr-4">
+        <div className="break-words text-sm font-medium text-slate-900">{item.label}</div>
+        <div className="mt-0.5 break-words text-xs text-slate-500">
+          {item.description || <code className="break-all">{item.key}</code>}
         </div>
       </div>
-      <div className="flex items-center gap-2">
+      <div className="flex items-center justify-end gap-2 sm:shrink-0">
         <Button
           size="sm"
           variant="ghost"
+          className="shrink-0"
           title={item.custom ? `删除 ${item.label}` : `恢复 ${item.label} 的默认值`}
           disabled={busy}
           onClick={() =>
@@ -89,7 +90,7 @@ function SettingRow({
           />
         ) : (
           <form
-            className="flex items-center gap-2"
+            className="flex min-w-0 flex-1 items-center justify-end gap-2 sm:flex-none"
             onSubmit={event => {
               event.preventDefault();
               if (valid) void apply(Number(draft));
@@ -101,13 +102,14 @@ function SettingRow({
               min={item.min}
               max={item.max}
               step="1"
-              className="w-28 bg-white text-right"
+              className="w-full max-w-[8rem] min-w-0 bg-white text-right sm:w-28"
               value={draft}
               onChange={event => setDraft(event.target.value)}
             />
             <Button
               type="submit"
               size="sm"
+              className="shrink-0"
               variant={Number(draft) === item.value ? 'outline' : 'default'}
               disabled={busy || !valid || Number(draft) === item.value}
             >
@@ -275,19 +277,24 @@ export function SettingsPage({ token, bot, notify }: Props) {
           恢复全部默认值
         </Button>
       </div>
-      <div className="mb-5 grid gap-3 md:grid-cols-[1fr_auto]">
-        <SearchField
-          value={query}
-          onChange={setQuery}
-          placeholder="搜索设置名称或配置键"
-        />
-        <div className="flex max-w-full gap-1 overflow-x-auto rounded-lg border bg-white p-1">
+      <div className="mb-5 grid gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
+        <div className="min-w-0">
+          <SearchField
+            value={query}
+            onChange={setQuery}
+            placeholder="搜索设置名称或配置键"
+          />
+        </div>
+        <div
+          className={'flex min-w-0 max-w-full gap-1 overflow-x-auto rounded-lg border bg-white p-1'}
+        >
           {sections.map(name => (
             <button
               key={name}
               onClick={() => setSection(name)}
               className={
-                `shrink-0 rounded-md px-3 py-1.5 text-xs font-medium transition-colors` +
+                `shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium ` +
+                `transition-colors ` +
                 `${
                   section === name ? 'bg-brand-600 text-white' : 'text-slate-600 hover:bg-slate-100'
                 }`
@@ -312,11 +319,11 @@ export function SettingsPage({ token, bot, notify }: Props) {
               key={name}
               className="border-slate-200 shadow-sm"
             >
-              <CardContent className="p-5">
+              <CardContent className="p-4 sm:p-5">
                 <div className="mb-1 flex items-center gap-2 border-b border-slate-100 pb-3">
-                  <SlidersHorizontal className="h-4 w-4 text-brand-600" />
-                  <h3 className="text-sm font-semibold">{name}</h3>
-                  <span className="ml-auto text-xs text-slate-400">
+                  <SlidersHorizontal className="h-4 w-4 shrink-0 text-brand-600" />
+                  <h3 className="min-w-0 truncate text-sm font-semibold">{name}</h3>
+                  <span className="ml-auto shrink-0 text-xs text-slate-400">
                     {filtered.filter(item => item.section === name).length} 项
                   </span>
                 </div>
@@ -346,14 +353,15 @@ export function SettingsPage({ token, bot, notify }: Props) {
               key={key}
               className="border-slate-200 shadow-sm"
             >
-              <CardContent className="p-5">
-                <div className="flex items-center justify-between">
-                  <div>
+              <CardContent className="p-4 sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0 flex-1">
                     <div className="text-sm font-semibold">{label}</div>
-                    <code className="text-xs text-slate-500">{key}</code>
+                    <code className="break-all text-xs text-slate-500">{key}</code>
                   </div>
                   <Button
                     size="sm"
+                    className="shrink-0"
                     disabled={
                       busy || draftLists[key] === JSON.stringify(config[key] || [], null, 2)
                     }

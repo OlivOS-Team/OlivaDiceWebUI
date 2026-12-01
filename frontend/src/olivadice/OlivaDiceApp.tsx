@@ -154,7 +154,7 @@ const LogoMark = ({ large = false }: { large?: boolean }) => (
   <span
     aria-hidden="true"
     className={`block shrink-0 [&_svg]:h-full [&_svg]:w-full ${
-      large ? 'h-44 w-44 brightness-0 invert' : 'h-10 w-10'
+      large ? 'h-44 w-44 brightness-0 invert' : 'h-8 w-8 sm:h-10 sm:w-10'
     }`}
     dangerouslySetInnerHTML={{ __html: olivaLogo }}
   />
@@ -238,27 +238,30 @@ function Dashboard({
       <div
         className={
           `banner-shadow relative overflow-hidden rounded-2xl bg-gradient-to-r ` +
-          `from-brand-800 via-brand-700 to-brand-500 px-7 py-8 text-white ` +
-          `md:px-10 md:py-10`
+          `from-brand-800 via-brand-700 to-brand-500 px-5 py-6 text-white ` +
+          `sm:px-7 sm:py-8 md:px-10 md:py-10`
         }
       >
         <div className="relative z-10 max-w-2xl">
           <div
             className={
-              'flex items-center gap-2 text-[11px] font-bold tracking-[0.22em] ' + 'text-brand-200'
+              'flex items-center gap-2 text-[11px] font-bold tracking-[0.18em] ' +
+              'text-brand-200 sm:tracking-[0.22em]'
             }
           >
-            <Sparkles className="h-4 w-4" />
+            <Sparkles className="h-4 w-4 shrink-0" />
             OLIVADICE CONTROL CENTER
           </div>
-          <h2 className="mt-5 text-3xl font-bold tracking-tight md:text-4xl">青果骰管理工作台</h2>
-          <p className="mt-3 max-w-xl text-sm leading-7 text-brand-100">
+          <h2 className="mt-4 text-2xl font-bold tracking-tight sm:mt-5 sm:text-3xl md:text-4xl">
+            青果骰管理工作台
+          </h2>
+          <p className="mt-2.5 max-w-xl text-sm leading-6 text-brand-100 sm:mt-3 sm:leading-7">
             从账号出发，管理核心配置、回复词、帮助文档与牌堆。更改作用于当前运行的 OlivOS 进程。
           </p>
           <Button
             className={
-              'mt-6 bg-sky-50 text-brand-800 hover:bg-sky-100 dark:bg-sky-200 ' +
-              'dark:text-sky-950 dark:hover:bg-sky-100'
+              'mt-5 bg-sky-50 text-brand-800 hover:bg-sky-100 dark:bg-sky-200 ' +
+              'dark:text-sky-950 dark:hover:bg-sky-100 sm:mt-6'
             }
             onClick={() => navigate('accounts')}
           >
@@ -268,8 +271,8 @@ function Dashboard({
         <div
           aria-hidden="true"
           className={
-            'absolute -right-24 -top-28 h-96 w-96 rotate-12 rounded-[5rem] border ' +
-            'border-white/20 bg-white/5'
+            'pointer-events-none absolute -right-24 -top-28 h-96 w-96 rotate-12 rounded-[5rem] ' +
+            'border border-white/20 bg-white/5'
           }
         />
         <div
@@ -287,63 +290,58 @@ function Dashboard({
       </div>
       {masterCommand && (
         <Card className="mt-5 border-brand-100 bg-brand-50/60">
-          <CardContent className="flex flex-wrap items-center gap-3 p-4">
-            <div className="min-w-0 flex-1">
-              <div className="text-sm font-semibold text-brand-900">成为骰主</div>
-              <p className="mt-1 text-xs text-brand-700">复制认证指令并发送给骰子。</p>
+          <CardContent className="p-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="min-w-0 flex-1 basis-[160px]">
+                <div className="text-sm font-semibold text-brand-900">成为骰主</div>
+                <p className="mt-1 text-xs text-brand-700">复制认证指令并发送给骰子。</p>
+              </div>
+              <div className="relative shrink-0">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void copyMasterCommand()}
+                >
+                  复制认证指令
+                </Button>
+              </div>
             </div>
-            <div className="relative">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => void copyMasterCommand()}
+            {copyFallback && (
+              <div
+                role="status"
+                className={
+                  `mt-3 rounded-xl border border-brand-200 bg-white p-3 text-left shadow-sm ` +
+                  `dark:border-brand-800 dark:bg-slate-900`
+                }
               >
-                复制认证指令
-              </Button>
-              {copyFallback && (
-                <div
-                  role="status"
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    请手动复制认证指令
+                  </span>
+                  <button
+                    className={
+                      'shrink-0 whitespace-nowrap text-xs text-slate-500 ' +
+                      'hover:text-slate-900 dark:hover:text-slate-100'
+                    }
+                    onClick={() => setCopyFallback(false)}
+                  >
+                    关闭
+                  </button>
+                </div>
+                <code
                   className={
-                    `absolute right-0 top-full z-30 mt-3 w-[min(22rem,calc(100vw-3rem))] ` +
-                    `rounded-xl border border-brand-200 bg-white p-3 text-left shadow-xl ` +
-                    `dark:border-brand-800 dark:bg-slate-900`
+                    `mt-2 block select-all break-all rounded-lg bg-brand-50 px-3 py-2.5 ` +
+                    `text-xs leading-5 text-brand-900 dark:bg-brand-950/60 ` +
+                    `dark:text-brand-100`
                   }
                 >
-                  <span
-                    aria-hidden="true"
-                    className={
-                      `absolute -top-1.5 right-6 h-3 w-3 rotate-45 border-l border-t ` +
-                      `border-brand-200 bg-white dark:border-brand-800 dark:bg-slate-900`
-                    }
-                  />
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                      请手动复制认证指令
-                    </span>
-                    <button
-                      className={
-                        'text-xs text-slate-500 hover:text-slate-900 ' + 'dark:hover:text-slate-100'
-                      }
-                      onClick={() => setCopyFallback(false)}
-                    >
-                      关闭
-                    </button>
-                  </div>
-                  <code
-                    className={
-                      `mt-2 block select-all break-all rounded-lg bg-brand-50 px-3 py-2.5 ` +
-                      `text-xs leading-5 text-brand-900 dark:bg-brand-950/60 ` +
-                      `dark:text-brand-100`
-                    }
-                  >
-                    {masterCommand}
-                  </code>
-                  <p className="mt-2 text-[11px] leading-4 text-slate-500">
-                    点击指令后全选，或在手机上长按复制。
-                  </p>
-                </div>
-              )}
-            </div>
+                  {masterCommand}
+                </code>
+                <p className="mt-2 text-[11px] leading-4 text-slate-500">
+                  点击指令后全选，或在手机上长按复制。
+                </p>
+              </div>
+            )}
           </CardContent>
         </Card>
       )}
@@ -353,12 +351,12 @@ function Dashboard({
           description={scope ? `当前查看：${current?.label || scope}` : 'OlivOS 尚未加载机器人账号'}
         />
       </div>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         {cards.map(item => (
           <button
             key={item.label}
             onClick={() => navigate(item.action)}
-            className="text-left"
+            className="min-w-0 text-left"
           >
             <Card
               className={
@@ -366,55 +364,55 @@ function Dashboard({
                 `hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-md`
               }
             >
-              <CardContent className="p-5">
+              <CardContent className="p-4 sm:p-5">
                 <div className="flex items-center justify-between">
                   <span
                     className={
-                      'flex h-9 w-9 items-center justify-center rounded-lg bg-brand-50 ' +
-                      'text-brand-600'
+                      'flex h-8 w-8 items-center justify-center rounded-lg bg-brand-50 ' +
+                      'text-brand-600 sm:h-9 sm:w-9'
                     }
                   >
                     <item.icon className="h-4 w-4" />
                   </span>
                   <ArrowRight className="h-4 w-4 text-slate-300" />
                 </div>
-                <div className="mt-5 text-2xl font-semibold text-slate-900">
+                <div className="mt-4 text-2xl font-semibold text-slate-900 sm:mt-5">
                   {loading ? '—' : item.value}
                 </div>
-                <div className="mt-1 text-xs text-slate-500">{item.label}</div>
+                <div className="mt-1 truncate text-xs text-slate-500">{item.label}</div>
               </CardContent>
             </Card>
           </button>
         ))}
       </div>
-      <div className="mt-8 grid gap-5 lg:grid-cols-[1.5fr_1fr]">
-        <Card className="border-slate-200 shadow-sm">
-          <CardContent className="p-6">
+      <div className="mt-6 grid gap-4 sm:mt-8 sm:gap-5 lg:grid-cols-[1.5fr_1fr]">
+        <Card className="min-w-0 border-slate-200 shadow-sm">
+          <CardContent className="p-4 sm:p-6">
             <div className="flex items-center gap-2">
-              <ShieldCheck className="h-5 w-5 text-brand-600" />
+              <ShieldCheck className="h-5 w-5 shrink-0 text-brand-600" />
               <h3 className="font-semibold">当前账号</h3>
             </div>
             {current ? (
               <>
                 <div
                   className={
-                    'mt-5 flex items-center justify-between gap-3 rounded-xl bg-slate-50 ' +
-                    'px-4 py-4'
+                    'mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl ' +
+                    'bg-slate-50 px-3.5 py-3.5 sm:mt-5 sm:px-4 sm:py-4'
                   }
                 >
-                  <div>
-                    <div className="font-medium">
+                  <div className="min-w-0 flex-1 basis-[160px]">
+                    <div className="break-words font-medium">
                       {current.platform} · {current.id}
                     </div>
-                    <div className="mt-1 text-xs text-slate-500">
+                    <div className="mt-1 break-all text-xs text-slate-500">
                       {current.model || '默认模型'} · {scope}
                     </div>
                   </div>
                   <span
-                    className={`rounded-full px-2.5 py-1 text-xs font-medium ${
+                    className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${
                       stats.enabled
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : 'bg-slate-200 text-slate-600'
+                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                        : 'bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-200'
                     }`}
                   >
                     {loading ? '读取中' : stats.enabled ? '全局开关：开' : '全局开关：关'}
@@ -442,8 +440,8 @@ function Dashboard({
             )}
           </CardContent>
         </Card>
-        <Card className="border-slate-200 shadow-sm">
-          <CardContent className="p-6">
+        <Card className="min-w-0 border-slate-200 shadow-sm">
+          <CardContent className="p-4 sm:p-6">
             <div className="flex items-center gap-2">
               <Files className="h-5 w-5 text-brand-600" />
               <h3 className="font-semibold">可抽取分组</h3>
@@ -503,6 +501,12 @@ export function OlivaDiceApp() {
   const botRef = React.useRef(bot);
   const accountsRef = React.useRef(accounts);
   const helpReturnBot = React.useRef('');
+  const topNavRef = React.useRef<HTMLElement>(null);
+  React.useEffect(() => {
+    if (!connected || navLayout !== 'top' || !topNavRef.current) return;
+    const activeTab = topNavRef.current.querySelector<HTMLElement>('[data-active="true"]');
+    activeTab?.scrollIntoView({ inline: 'center', block: 'nearest' });
+  }, [view, navLayout, connected]);
   const onDirtyChange = React.useCallback((value: boolean) => {
     dirty.current = value;
   }, []);
@@ -722,26 +726,28 @@ export function OlivaDiceApp() {
                 : '当前页面没有 OlivOS 宿主消息桥。请先登录 OlivOS WebUI，再从侧栏的「插件页面」打开。'}
             </div>
           )}
-          <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
+          <div className="grid gap-5 sm:gap-6 lg:grid-cols-[1.1fr_0.9fr]">
             <section
               className={
-                `relative flex min-h-[360px] items-center overflow-hidden rounded-2xl ` +
-                `bg-gradient-to-br from-brand-800 via-brand-700 to-brand-500 p-8 ` +
-                `text-white md:p-10`
+                `relative flex items-center overflow-hidden rounded-2xl ` +
+                `bg-gradient-to-br from-brand-800 via-brand-700 to-brand-500 p-6 ` +
+                `text-white sm:p-8 lg:min-h-[360px] md:p-10`
               }
             >
               <div className="relative z-10 max-w-sm">
                 <div
                   className={
-                    'flex items-center gap-2 text-xs font-semibold tracking-[0.2em] ' +
-                    'text-brand-200'
+                    'flex items-center gap-2 text-xs font-semibold tracking-[0.18em] ' +
+                    'text-brand-200 sm:tracking-[0.2em]'
                   }
                 >
-                  <Sparkles className="h-4 w-4" />
+                  <Sparkles className="h-4 w-4 shrink-0" />
                   OLIVADICE CONTROL CENTER
                 </div>
-                <h1 className="mt-7 text-3xl font-bold md:text-4xl">连接青果骰</h1>
-                <p className="mt-4 text-sm leading-7 text-brand-100">
+                <h1 className="mt-5 text-2xl font-bold sm:mt-7 sm:text-3xl md:text-4xl">
+                  连接青果骰
+                </h1>
+                <p className="mt-3 text-sm leading-6 text-brand-100 sm:mt-4 sm:leading-7">
                   {standalone
                     ? '从电脑或手机打开管理地址，使用令牌配置运行中的 OlivOS 与青果骰。'
                     : '通过 OlivOS WebUI 的安全消息桥读取并管理当前运行的青果骰。'}
@@ -767,8 +773,8 @@ export function OlivaDiceApp() {
                 </div>
               </div>
             </section>
-            <Card className="flex items-center border-slate-200 shadow-sm">
-              <CardContent className="w-full p-7 md:p-9">
+            <Card className="flex min-w-0 items-center border-slate-200 shadow-sm">
+              <CardContent className="w-full min-w-0 p-5 sm:p-7 md:p-9">
                 <div
                   className={
                     'flex h-11 w-11 items-center justify-center rounded-xl bg-brand-50 ' +
@@ -780,9 +786,9 @@ export function OlivaDiceApp() {
                 {standalone ? (
                   <>
                     <h2 className="mt-5 text-xl font-semibold">输入管理令牌</h2>
-                    <p className="mt-2 text-sm leading-6 text-slate-500">
+                    <p className="mt-2 break-words text-sm leading-6 text-slate-500">
                       令牌位于 OlivOS 运行目录的{' '}
-                      <code className="rounded bg-slate-100 px-1">
+                      <code className="break-all rounded bg-slate-100 px-1">
                         plugin/data/OlivaDiceWebUIStandalone/admin-token.txt
                       </code>
                       。
@@ -855,11 +861,12 @@ export function OlivaDiceApp() {
       : []),
   ];
   const accountSelect = (mobile = false) => (
-    <div className={mobile ? 'sm:hidden' : 'hidden sm:block'}>
+    <div className={mobile ? 'w-full sm:hidden' : 'hidden sm:block'}>
       <Select
         ariaLabel={mobile ? '移动端账号选择' : '当前账号'}
         size="sm"
-        className="w-64"
+        className={mobile ? 'w-full' : 'w-56 md:w-64'}
+        align={mobile ? 'left' : 'right'}
         value={bot}
         onChange={value => void selectBot(value)}
         options={accountOptions}
@@ -867,11 +874,12 @@ export function OlivaDiceApp() {
     </div>
   );
   const controls = () => (
-    <div className="flex items-center gap-1">
+    <div className="flex shrink-0 items-center gap-1">
       {accountSelect()}
       <Button
         size="icon"
         variant="ghost"
+        className="h-9 w-9 sm:h-10 sm:w-10"
         onClick={() => setTheme(value => (value === 'dark' ? 'light' : 'dark'))}
         title={theme === 'dark' ? '切换为浅色模式' : '切换为深色模式'}
       >
@@ -880,6 +888,7 @@ export function OlivaDiceApp() {
       <Button
         size="icon"
         variant="ghost"
+        className="h-9 w-9 sm:h-10 sm:w-10"
         onClick={() => setNavLayout(value => (value === 'side' ? 'top' : 'side'))}
         title={navLayout === 'side' ? '切换为顶部导航' : '切换为左侧导航'}
       >
@@ -892,6 +901,7 @@ export function OlivaDiceApp() {
       <Button
         size="icon"
         variant="ghost"
+        className="h-9 w-9 sm:h-10 sm:w-10"
         onClick={() => void connect(token)}
         title="刷新账号列表"
       >
@@ -901,6 +911,7 @@ export function OlivaDiceApp() {
         <Button
           size="icon"
           variant="ghost"
+          className="h-9 w-9 sm:h-10 sm:w-10"
           onClick={() => void logout()}
           title="退出管理"
         >
@@ -917,24 +928,23 @@ export function OlivaDiceApp() {
       ? '全局设置'
       : current?.label || '全局设置';
   const scopeBadge = (
-    <span className="inline-flex items-center gap-1.5">
-      <span>当前范围：</span>
+    <span className="inline-flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+      <span className="shrink-0">当前范围：</span>
       <span
-        className={
-          globalScope
-            ? 'font-semibold text-rose-600 dark:text-rose-400'
-            : 'font-semibold text-emerald-600 dark:text-amber-300'
-        }
+        className={`break-words font-semibold ${
+          globalScope ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-amber-300'
+        }`}
       >
         {scopeLabel}
       </span>
     </span>
   );
   const page = (
-    <main className="mx-auto max-w-[1440px] px-4 py-6 md:px-8 md:py-8">
+    <main className="mx-auto max-w-[1440px] px-3 py-4 sm:px-4 sm:py-6 md:px-8 md:py-8">
       <div
         className={
-          'mb-4 flex min-h-9 items-center justify-between gap-3 text-xs ' + 'text-muted-foreground'
+          'mb-4 flex min-h-9 flex-col gap-2 text-xs text-muted-foreground ' +
+          'sm:flex-row sm:items-center sm:justify-between sm:gap-3'
         }
       >
         {scopeBadge}
@@ -1053,25 +1063,25 @@ export function OlivaDiceApp() {
           )}
           <aside
             className={
-              `fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r bg-card ` +
-              `transition-transform lg:translate-x-0` +
+              `fixed inset-y-0 left-0 z-40 flex w-64 max-w-[85vw] flex-col border-r bg-card ` +
+              `transition-transform lg:translate-x-0 ` +
               `${menuOpen ? 'translate-x-0' : '-translate-x-full'}`
             }
           >
-            <div className="flex h-16 items-center gap-3 border-b px-5">
+            <div className="flex h-14 items-center gap-3 border-b px-5 sm:h-16">
               <LogoMark />
               <div className="min-w-0">
                 <div className="text-base font-bold tracking-tight text-brand-600">青果骰</div>
                 <div
                   className={
-                    'text-[10px] font-medium uppercase tracking-wider ' + 'text-muted-foreground'
+                    'text-[10px] font-medium uppercase tracking-wider text-muted-foreground'
                   }
                 >
                   OlivaDice WebUI
                 </div>
               </div>
               <button
-                className="ml-auto lg:hidden"
+                className="ml-auto p-1 lg:hidden"
                 aria-label="关闭菜单"
                 onClick={() => setMenuOpen(false)}
               >
@@ -1096,19 +1106,19 @@ export function OlivaDiceApp() {
                         onClick={() => void navigate(id)}
                         className={
                           `flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left ` +
-                          `text-sm font-medium transition-colors` +
+                          `text-sm font-medium transition-colors ` +
                           `${
                             view === id
-                              ? 'bg-brand-50 text-brand-700 dark:bg-brand-950/50' +
-                                ' dark:text-brand-200'
+                              ? 'bg-brand-50 text-brand-700 dark:bg-brand-950/50 ' +
+                                'dark:text-brand-200'
                               : 'text-muted-foreground hover:bg-muted hover:text-foreground'
                           }`
                         }
                       >
-                        <Icon className="h-[18px] w-[18px]" />
-                        <span>{labels[id]}</span>
+                        <Icon className="h-[18px] w-[18px] shrink-0" />
+                        <span className="truncate">{labels[id]}</span>
                         {view === id && (
-                          <span className="ml-auto h-1.5 w-1.5 rounded-full bg-brand-500" />
+                          <span className="ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-brand-500" />
                         )}
                       </button>
                     ))}
@@ -1123,23 +1133,25 @@ export function OlivaDiceApp() {
                   'text-muted-foreground'
                 }
               >
-                <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                管理服务已连接<span className="ml-auto">{version && `v${version}`}</span>
+                <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
+                <span className="truncate">管理服务已连接</span>
+                <span className="ml-auto shrink-0">{version && `v${version}`}</span>
               </div>
             </div>
           </aside>
           <div className="min-w-0 lg:pl-64">
             <header
               className={
-                `sticky top-0 z-20 flex h-16 items-center justify-between gap-3 ` +
-                `border-b bg-card/95 px-4 backdrop-blur md:px-8`
+                `sticky top-0 z-20 flex h-12 items-center justify-between gap-2 ` +
+                `border-b bg-card/95 px-3 backdrop-blur sm:h-16 sm:gap-3 sm:px-4 md:px-8`
               }
             >
-              <div className="flex min-w-0 items-center gap-3">
+              <div className="flex min-w-0 items-center gap-2 sm:gap-3">
                 <Button
                   size="icon"
                   variant="ghost"
-                  className="lg:hidden"
+                  aria-label="打开菜单"
+                  className="h-9 w-9 shrink-0 lg:hidden"
                   onClick={() => setMenuOpen(true)}
                 >
                   <Menu className="h-5 w-5" />
@@ -1157,15 +1169,18 @@ export function OlivaDiceApp() {
       ) : (
         <>
           <header className="sticky top-0 z-20 border-b bg-card/95 backdrop-blur">
-            <div className="flex h-16 items-center justify-between gap-3 px-4 md:px-8">
-              <div className="flex min-w-0 items-center gap-3">
+            <div
+              className={
+                'flex h-12 items-center justify-between gap-2 px-3 sm:h-16 sm:gap-3 sm:px-4 md:px-8'
+              }
+            >
+              <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
                 <LogoMark />
                 <div className="min-w-0">
-                  <div className="text-sm font-bold text-brand-600">青果骰</div>
+                  <div className="truncate text-sm font-bold text-brand-600">青果骰</div>
                   <div
                     className={
-                      'hidden text-[10px] uppercase tracking-wider text-muted-foreground ' +
-                      'sm:block'
+                      'hidden text-[10px] uppercase tracking-wider text-muted-foreground sm:block'
                     }
                   >
                     OlivaDice WebUI
@@ -1174,16 +1189,24 @@ export function OlivaDiceApp() {
               </div>
               {controls()}
             </div>
-            <nav className="flex gap-1 overflow-x-auto border-t px-3 py-2 md:px-8">
+            <nav
+              ref={topNavRef}
+              className={
+                'flex gap-1 overflow-x-auto scroll-smooth border-t px-2.5 py-1.5 ' +
+                'sm:px-3 sm:py-2 md:px-8'
+              }
+            >
               {nav
                 .flatMap(group => group.items)
                 .map(({ id, icon: Icon }) => (
                   <button
                     key={id}
+                    data-active={view === id ? 'true' : undefined}
                     onClick={() => void navigate(id)}
                     className={
-                      `flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-sm ` +
-                      `font-medium transition-colors` +
+                      `flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 ` +
+                      `py-1.5 text-xs font-medium transition-colors sm:gap-2 sm:px-3 sm:py-2 ` +
+                      `sm:text-sm ` +
                       `${
                         view === id
                           ? 'bg-brand-50 text-brand-700 dark:bg-brand-950/50 dark:text-brand-200'
@@ -1191,7 +1214,7 @@ export function OlivaDiceApp() {
                       }`
                     }
                   >
-                    <Icon className="h-4 w-4" />
+                    <Icon className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
                     {labels[id]}
                   </button>
                 ))}
@@ -1213,7 +1236,7 @@ function SelectAccount({
   const bots = accounts.filter(item => item.hash !== 'unity');
   return (
     <Card className="max-w-xl">
-      <CardContent className="p-7">
+      <CardContent className="p-5 sm:p-7">
         <h2 className="font-semibold">请选择机器人账号</h2>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
           回复词和帮助文档由 OlivaDiceCore 按账号保存，不属于可直接编辑的全局设置。
