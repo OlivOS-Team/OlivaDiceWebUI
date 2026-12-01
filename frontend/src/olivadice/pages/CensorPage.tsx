@@ -90,6 +90,15 @@ export function CensorPage({ token, bot, notify }: Props) {
     void load();
   }, [load]);
 
+  React.useEffect(() => {
+    if (!editing) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !busy) setEditing('');
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [editing, busy]);
+
   const words = state?.words || [];
   const files = (state?.files || []).filter(item => item && item.name);
   const activeFile = files.find(item => item.name === fileName) || files[0];
@@ -332,7 +341,7 @@ export function CensorPage({ token, bot, notify }: Props) {
       ) : (
         <div className="space-y-4">
           {files.length > 0 && (
-            <div className="flex w-fit rounded-lg border bg-white p-1">
+            <div className="flex w-fit max-w-full flex-wrap rounded-lg border bg-white p-1">
               <button
                 type="button"
                 onClick={() => {
@@ -383,7 +392,7 @@ export function CensorPage({ token, bot, notify }: Props) {
                           setPage(1);
                         }}
                         className={
-                          'rounded-md border px-3 py-1.5 text-sm ' +
+                          'max-w-full break-all rounded-md border px-3 py-1.5 text-left text-sm ' +
                           (item.name === activeFile.name
                             ? 'border-brand-300 bg-brand-50 text-brand-800'
                             : 'border-slate-200 text-slate-600 hover:bg-slate-50')
@@ -395,7 +404,9 @@ export function CensorPage({ token, bot, notify }: Props) {
                     ))}
                   </div>
                 )}
-                {files.length === 1 && <p className="text-sm text-slate-600">{activeFile.name}</p>}
+                {files.length === 1 && (
+                  <p className="break-all text-sm text-slate-600">{activeFile.name}</p>
+                )}
                 <SearchField
                   value={query}
                   onChange={value => {
@@ -405,12 +416,12 @@ export function CensorPage({ token, bot, notify }: Props) {
                   placeholder="在这个文件里搜索"
                 />
               </div>
-              <div className="max-h-[560px] overflow-y-auto p-2">
+              <div className="max-h-[380px] overflow-y-auto p-2 sm:max-h-[480px] lg:max-h-[560px]">
                 {shownFileLines.length ? (
                   shownFileLines.slice(0, 200).map((line, index) => (
                     <div
                       key={activeFile.name + '-' + index}
-                      className="mb-1 rounded-lg px-3 py-1.5 text-sm text-slate-700"
+                      className="mb-1 break-all rounded-lg px-3 py-1.5 text-sm text-slate-700"
                     >
                       {line || <span className="text-slate-300">空行</span>}
                     </div>
@@ -431,9 +442,9 @@ export function CensorPage({ token, bot, notify }: Props) {
                 'grid items-start gap-5 lg:grid-cols-[minmax(280px,0.85fr)_minmax(0,1.15fr)]'
               }
             >
-              <div className="order-2 space-y-4 lg:order-2">
+              <div className="order-2 min-w-0 space-y-4 lg:order-2">
                 <Card className="border-brand-200 shadow-sm">
-                  <CardContent className="p-5 md:p-6">
+                  <CardContent className="p-4 sm:p-5 md:p-6">
                     <div className="flex items-start gap-3">
                       <span
                         className={
@@ -443,7 +454,7 @@ export function CensorPage({ token, bot, notify }: Props) {
                       >
                         <ShieldCheck className="h-5 w-5" />
                       </span>
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <h2 className="text-lg font-semibold">添加敏感词</h2>
                         <p className="mt-1 text-sm leading-6 text-slate-500">
                           每行一条，回车分隔。空行会跳过，重复和超长会在下面逐条说明。
@@ -451,7 +462,7 @@ export function CensorPage({ token, bot, notify }: Props) {
                       </div>
                     </div>
                     <Textarea
-                      className="mt-4 min-h-[220px] resize-y text-base leading-7"
+                      className="mt-4 min-h-[180px] resize-y text-base leading-7 sm:min-h-[220px]"
                       placeholder={'敏感词一\n敏感词二\n敏感词三'}
                       value={draft}
                       onChange={event => setDraft(event.target.value)}
@@ -472,20 +483,20 @@ export function CensorPage({ token, bot, notify }: Props) {
                 </Card>
                 {report && (
                   <Card className="border-slate-200 shadow-sm">
-                    <CardContent className="p-5">
+                    <CardContent className="p-4 sm:p-5">
                       <div className="grid grid-cols-3 gap-2 text-center">
-                        <div className="rounded-xl bg-slate-50 px-3 py-3">
-                          <div className="text-2xl font-semibold">{report.total}</div>
+                        <div className="rounded-xl bg-slate-50 px-2 py-2.5 sm:px-3 sm:py-3">
+                          <div className="text-xl font-semibold sm:text-2xl">{report.total}</div>
                           <div className="mt-1 text-xs text-slate-500">共提交</div>
                         </div>
-                        <div className="rounded-xl bg-emerald-50 px-3 py-3">
-                          <div className="text-2xl font-semibold text-emerald-700">
+                        <div className="rounded-xl bg-emerald-50 px-2 py-2.5 sm:px-3 sm:py-3">
+                          <div className="text-xl font-semibold text-emerald-700 sm:text-2xl">
                             {report.success}
                           </div>
                           <div className="mt-1 text-xs text-emerald-700">成功</div>
                         </div>
-                        <div className="rounded-xl bg-rose-50 px-3 py-3">
-                          <div className="text-2xl font-semibold text-rose-700">
+                        <div className="rounded-xl bg-rose-50 px-2 py-2.5 sm:px-3 sm:py-3">
+                          <div className="text-xl font-semibold text-rose-700 sm:text-2xl">
                             {report.failed}
                           </div>
                           <div className="mt-1 text-xs text-rose-700">失败</div>
@@ -496,7 +507,7 @@ export function CensorPage({ token, bot, notify }: Props) {
                           {report.failures.map(item => (
                             <li
                               key={`${item.line}-${item.text}-${item.reason}`}
-                              className="rounded-lg bg-rose-50 px-3 py-1.5 text-rose-800"
+                              className="break-all rounded-lg bg-rose-50 px-3 py-1.5 text-rose-800"
                             >
                               第 {item.line} 行「{item.text}」：{item.reason}
                             </li>
@@ -509,7 +520,7 @@ export function CensorPage({ token, bot, notify }: Props) {
                   </Card>
                 )}
               </div>
-              <Card className="order-1 border-slate-200 shadow-sm lg:order-1">
+              <Card className="order-1 min-w-0 border-slate-200 shadow-sm lg:order-1">
                 <div className="space-y-3 border-b p-4">
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="text-sm font-semibold">已添加</h2>
@@ -532,7 +543,7 @@ export function CensorPage({ token, bot, notify }: Props) {
                   />
                   <p className="text-xs text-slate-500">自定义 {words.length} 条</p>
                 </div>
-                <div className="max-h-[520px] overflow-y-auto p-2">
+                <div className="max-h-[340px] overflow-y-auto p-2 lg:max-h-[520px]">
                   {pageItems.length ? (
                     pageItems.map(word => (
                       <div
@@ -545,6 +556,7 @@ export function CensorPage({ token, bot, notify }: Props) {
                         <Button
                           size="sm"
                           variant="outline"
+                          className="shrink-0"
                           onClick={() => {
                             setEditing(word);
                             setEditDraft(word);
@@ -556,7 +568,8 @@ export function CensorPage({ token, bot, notify }: Props) {
                         <Button
                           size="sm"
                           variant="outline"
-                          className="text-rose-600 hover:text-rose-700"
+                          aria-label={`删除 ${word}`}
+                          className="shrink-0 text-rose-600 hover:text-rose-700"
                           onClick={() => void deleteWord(word)}
                           disabled={busy}
                         >
@@ -571,14 +584,15 @@ export function CensorPage({ token, bot, notify }: Props) {
                 {filtered.length > PAGE_SIZE && (
                   <div
                     className={
-                      'flex items-center justify-between border-t px-3 py-2 text-xs text-slate-500'
+                      'flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2 ' +
+                      'text-xs text-slate-500'
                     }
                   >
                     <span>
                       {(currentPage - 1) * PAGE_SIZE + 1}–
                       {Math.min(currentPage * PAGE_SIZE, filtered.length)}
                     </span>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
                       <Button
                         size="sm"
                         variant="outline"
@@ -604,10 +618,24 @@ export function CensorPage({ token, bot, notify }: Props) {
         </div>
       )}
       {editing && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-4">
-          <div className="w-full max-w-md rounded-2xl border bg-card p-6 shadow-2xl">
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-4"
+          onPointerDown={event => {
+            if (event.target === event.currentTarget && !busy) setEditing('');
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className={
+              'max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border bg-card p-5 ' +
+              'shadow-2xl sm:p-6'
+            }
+          >
             <h2 className="text-lg font-semibold">修改敏感词</h2>
-            <p className="mt-2 text-sm leading-6 text-slate-500">把「{editing}」改成下面的内容。</p>
+            <p className="mt-2 break-all text-sm leading-6 text-slate-500">
+              把「{editing}」改成下面的内容。
+            </p>
             <Textarea
               className="mt-4 min-h-[120px]"
               value={editDraft}
@@ -615,7 +643,7 @@ export function CensorPage({ token, bot, notify }: Props) {
               autoFocus
               onChange={event => setEditDraft(event.target.value)}
             />
-            <div className="mt-5 flex justify-end gap-2">
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
               <Button
                 variant="outline"
                 onClick={() => setEditing('')}

@@ -6,7 +6,15 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { api, botQuery, readJsonFile, saveJsonFile, type Reply } from '../api';
 import { ReplyEditor } from '../replyHighlight';
-import { Busy, Empty, SearchField, SectionTitle, Select, useConfirm } from '../ui';
+import {
+  Busy,
+  Empty,
+  SearchField,
+  SectionTitle,
+  Select,
+  scrollIntoViewOnMobile,
+  useConfirm,
+} from '../ui';
 
 type Props = {
   token: string;
@@ -32,6 +40,8 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
   const [busy, setBusy] = React.useState(false);
   const inputRef = React.useRef<HTMLInputElement>(null);
   const listRef = React.useRef<HTMLDivElement>(null);
+  const editorRef = React.useRef<HTMLDivElement>(null);
+  const scrollToEditorOnMobile = () => scrollIntoViewOnMobile(editorRef.current);
   const load = React.useCallback(async () => {
     setLoading(true);
     try {
@@ -109,6 +119,7 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
     if (!(await discard())) return;
     setCreating(false);
     setSelected(key);
+    scrollToEditorOnMobile();
   };
   const create = async () => {
     if (!(await discard())) return;
@@ -116,6 +127,7 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
     setSelected('');
     setNewKey('');
     setDraft('');
+    scrollToEditorOnMobile();
   };
   const manage = async (action: string, data?: unknown, key?: string, value?: string) => {
     setBusy(true);
@@ -358,9 +370,9 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
       {loading ? (
         <Busy />
       ) : (
-        <div className="grid min-h-[600px] gap-4 lg:grid-cols-[320px_minmax(0,1fr)]">
-          <Card className="flex min-h-0 flex-col overflow-hidden border-slate-200 shadow-sm">
-            <div className="space-y-3 border-b p-4">
+        <div className="grid gap-4 lg:min-h-[600px] lg:grid-cols-[320px_minmax(0,1fr)]">
+          <Card className="flex min-h-0 min-w-0 flex-col overflow-hidden border-slate-200 shadow-sm">
+            <div className="space-y-3 border-b p-3.5 sm:p-4">
               <SearchField
                 value={query}
                 onChange={value => updateFilter(value, statusFilter)}
@@ -368,7 +380,7 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
               />
               <div
                 className={
-                  'flex flex-wrap items-center justify-between gap-2 text-xs ' + 'text-slate-500'
+                  'flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500'
                 }
               >
                 <span>
@@ -400,7 +412,7 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
             </div>
             <div
               ref={listRef}
-              className="max-h-[620px] flex-1 overflow-y-auto p-2"
+              className="max-h-[300px] flex-1 overflow-y-auto p-2 sm:max-h-[380px] lg:max-h-[620px]"
             >
               {pageItems.length ? (
                 pageItems.map(item => (
@@ -408,7 +420,7 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
                     key={item.key}
                     onClick={() => void choose(item.key)}
                     className={
-                      `mb-1 w-full rounded-lg px-3 py-3 text-left transition-colors` +
+                      `mb-1 w-full rounded-lg px-3 py-2.5 text-left transition-colors sm:py-3 ` +
                       `${
                         selected === item.key && !creating
                           ? 'bg-brand-50 text-brand-800 ring-1 ring-brand-200'
@@ -417,7 +429,7 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
                     }
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-sm font-medium">{item.key}</span>
+                      <span className="min-w-0 truncate text-sm font-medium">{item.key}</span>
                       {item.modified && (
                         <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand-500" />
                       )}
@@ -446,7 +458,7 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
                   : '0'}{' '}
                 / {filtered.length}
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <Button
                   size="sm"
                   variant="outline"
@@ -458,7 +470,7 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
                 <Select
                   ariaLabel="回复词页码"
                   size="sm"
-                  className="w-24"
+                  className="w-20 sm:w-24"
                   placement="top"
                   value={String(currentPage)}
                   onChange={value => void goToPage(Number(value))}
@@ -478,18 +490,21 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
               </div>
             </div>
           </Card>
-          <Card className="border-slate-200 shadow-sm">
-            <CardContent className="p-5 md:p-7">
+          <Card
+            ref={editorRef}
+            className="min-w-0 scroll-mt-28 border-slate-200 shadow-sm"
+          >
+            <CardContent className="p-4 sm:p-5 md:p-7">
               {creating || active ? (
                 <>
                   <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
+                    <div className="min-w-0 flex-1">
                       <div
                         className={
                           'mb-2 flex items-center gap-2 text-xs font-medium text-brand-600'
                         }
                       >
-                        <Sparkles className="h-4 w-4" />
+                        <Sparkles className="h-4 w-4 shrink-0" />
                         {creating
                           ? '新增自定义回复'
                           : active?.default === null
@@ -505,19 +520,28 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
                           maxLength={200}
                         />
                       ) : (
-                        <h3 className="break-all font-mono text-xl font-semibold text-slate-900">
+                        <h3
+                          className={
+                            'break-all font-mono text-base font-semibold text-slate-900 sm:text-xl'
+                          }
+                        >
                           {active?.key}
                         </h3>
                       )}
-                      <p className="mt-2 whitespace-pre-line text-xs text-slate-500">
+                      <p className="mt-2 break-words whitespace-pre-line text-xs text-slate-500">
                         {active?.note || '保留原有模板变量写法'}
                       </p>
                     </div>
-                    <span className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600">
+                    <span
+                      className={
+                        'shrink-0 whitespace-nowrap rounded-full bg-slate-100 px-3 py-1 ' +
+                        'text-xs text-slate-600'
+                      }
+                    >
                       {draft.length} / 20000 字
                     </span>
                   </div>
-                  <div className="mt-6">
+                  <div className="mt-5 sm:mt-6">
                     <label
                       htmlFor="reply-content"
                       className="mb-2 block text-sm font-medium"
@@ -526,13 +550,13 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
                     </label>
                     <ReplyEditor
                       id="reply-content"
-                      className="min-h-[320px]"
+                      className="min-h-[240px] sm:min-h-[320px]"
                       value={draft}
                       maxLength={20000}
                       onChange={setDraft}
                     />
                   </div>
-                  <div className="mt-4 flex flex-wrap justify-between gap-2">
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
                     <div>
                       {active?.default === null && !creating && (
                         <Button
@@ -552,7 +576,7 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
                         </Button>
                       )}
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
                       {active?.default !== null && active?.modified && !creating && (
                         <Button
                           variant="outline"

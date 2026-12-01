@@ -3,7 +3,15 @@ import { DownloadCloud, Files, FolderOpen, Layers3, RotateCcw, Trash2, Upload } 
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { api, botQuery, uploadFile, type Deck } from '../api';
-import { Busy, Empty, SearchField, SectionTitle, Select, useConfirm } from '../ui';
+import {
+  Busy,
+  Empty,
+  SearchField,
+  SectionTitle,
+  Select,
+  scrollIntoViewOnMobile,
+  useConfirm,
+} from '../ui';
 
 type Props = { token: string; bot: string; notify: (message: string, error?: boolean) => void };
 type FileEntry = {
@@ -47,6 +55,11 @@ export function DecksPage({ token, bot, notify }: Props) {
   const [uploadKind, setUploadKind] = React.useState<'auto' | 'classic' | 'yaml' | 'excel'>('auto');
   const [selected, setSelected] = React.useState('');
   const fileRef = React.useRef<HTMLInputElement>(null);
+  const detailRef = React.useRef<HTMLDivElement>(null);
+  const selectDeck = (name: string) => {
+    setSelected(name);
+    scrollIntoViewOnMobile(detailRef.current);
+  };
   const loadIndex = React.useCallback(async () => {
     setLoading(true);
     try {
@@ -273,7 +286,7 @@ export function DecksPage({ token, bot, notify }: Props) {
           <Busy />
         ) : (
           <>
-            <div className="mb-4 grid gap-3 sm:grid-cols-[1fr_auto]">
+            <div className="mb-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
               <SearchField
                 value={query}
                 onChange={setQuery}
@@ -281,22 +294,23 @@ export function DecksPage({ token, bot, notify }: Props) {
               />
               <div
                 className={
-                  'flex items-center rounded-lg border bg-white px-4 text-sm ' + 'text-slate-600'
+                  'flex items-center rounded-lg border bg-white px-4 py-2 text-sm ' +
+                  'text-slate-600'
                 }
               >
                 已加载 {groupCount} 个分组 · {decks.length} 个来源
               </div>
             </div>
-            <div className="grid min-h-[500px] gap-4 lg:grid-cols-[320px_minmax(0,1fr)]">
-              <Card className="overflow-hidden border-slate-200 shadow-sm">
-                <div className="max-h-[620px] overflow-y-auto p-2">
+            <div className="grid gap-4 lg:min-h-[500px] lg:grid-cols-[320px_minmax(0,1fr)]">
+              <Card className="min-w-0 overflow-hidden border-slate-200 shadow-sm">
+                <div className="max-h-[280px] overflow-y-auto p-2 sm:max-h-[360px] lg:max-h-[620px]">
                   {filtered.length ? (
                     filtered.map(deck => (
                       <button
                         key={deck.name}
-                        onClick={() => setSelected(deck.name)}
+                        onClick={() => selectDeck(deck.name)}
                         className={
-                          `mb-1 flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left` +
+                          `mb-1 flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left ` +
                           `${
                             selected === deck.name
                               ? 'bg-brand-50 text-brand-800 ring-1 ring-brand-200'
@@ -308,7 +322,7 @@ export function DecksPage({ token, bot, notify }: Props) {
                         <span className="min-w-0 flex-1 truncate text-sm font-medium">
                           {deck.name}
                         </span>
-                        <span className="text-xs text-slate-400">{deck.count}</span>
+                        <span className="shrink-0 text-xs text-slate-400">{deck.count}</span>
                       </button>
                     ))
                   ) : (
@@ -316,21 +330,26 @@ export function DecksPage({ token, bot, notify }: Props) {
                   )}
                 </div>
               </Card>
-              <Card className="border-slate-200 shadow-sm">
-                <CardContent className="p-5 md:p-7">
+              <Card
+                ref={detailRef}
+                className="min-w-0 scroll-mt-28 border-slate-200 shadow-sm"
+              >
+                <CardContent className="p-4 sm:p-5 md:p-7">
                   {active ? (
                     <>
                       <div className="flex items-start gap-3">
                         <div
                           className={
-                            'flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 ' +
-                            'text-brand-600'
+                            'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ' +
+                            'bg-brand-50 text-brand-600'
                           }
                         >
                           <Layers3 className="h-5 w-5" />
                         </div>
-                        <div>
-                          <h3 className="text-xl font-semibold">{active.name}</h3>
+                        <div className="min-w-0 flex-1">
+                          <h3 className="break-all text-lg font-semibold sm:text-xl">
+                            {active.name}
+                          </h3>
                           <p className="mt-1 text-sm text-slate-500">{active.count} 个可抽取分组</p>
                         </div>
                       </div>
@@ -342,7 +361,8 @@ export function DecksPage({ token, bot, notify }: Props) {
                               <span
                                 key={group}
                                 className={
-                                  'rounded-md border bg-slate-50 px-3 py-1.5 text-sm text-slate-700'
+                                  'break-all rounded-md border bg-slate-50 px-3 py-1.5 text-sm ' +
+                                  'text-slate-700'
                                 }
                               >
                                 {group}
@@ -369,12 +389,12 @@ export function DecksPage({ token, bot, notify }: Props) {
           <>
             <div className="mb-4 rounded-lg border bg-white p-4 text-sm">
               <div className="flex items-center gap-2 font-medium">
-                <FolderOpen className="h-4 w-4 text-brand-600" />
+                <FolderOpen className="h-4 w-4 shrink-0 text-brand-600" />
                 服务器目录
               </div>
               <code className="mt-1 block break-all text-xs text-slate-500">{folder}</code>
             </div>
-            <div className="mb-4 flex flex-wrap gap-2">
+            <div className="mb-4 flex flex-wrap items-center gap-2">
               <input
                 ref={fileRef}
                 type="file"
@@ -386,7 +406,7 @@ export function DecksPage({ token, bot, notify }: Props) {
                 ariaLabel="上传牌堆格式"
                 value={uploadKind}
                 onChange={value => setUploadKind(value as typeof uploadKind)}
-                className="w-44"
+                className="w-full sm:w-44"
                 options={[
                   { value: 'auto', label: '自动识别格式' },
                   { value: 'classic', label: 'JSON / JSON5' },
@@ -416,10 +436,10 @@ export function DecksPage({ token, bot, notify }: Props) {
                 {files.map(file => (
                   <Card
                     key={`${file.kind}:${file.name}`}
-                    className="border-slate-200 shadow-sm"
+                    className="min-w-0 border-slate-200 shadow-sm"
                   >
                     <CardContent className="flex items-start gap-3 p-4">
-                      <Files className="mt-1 h-5 w-5 text-brand-600" />
+                      <Files className="mt-1 h-5 w-5 shrink-0 text-brand-600" />
                       <div className="min-w-0 flex-1">
                         <div className="break-all text-sm font-medium">{file.name}</div>
                         <div className="mt-1 text-xs text-slate-500">
@@ -440,6 +460,7 @@ export function DecksPage({ token, bot, notify }: Props) {
                       <Button
                         size="icon"
                         variant="ghost"
+                        className="shrink-0"
                         aria-label={`删除 ${file.name}`}
                         disabled={busy}
                         onClick={() => void remove(file)}
@@ -468,8 +489,8 @@ export function DecksPage({ token, bot, notify }: Props) {
           />
         ) : (
           <>
-            <div className="mb-4 flex gap-2">
-              <div className="flex-1">
+            <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="min-w-0 flex-1">
                 <SearchField
                   value={query}
                   onChange={setQuery}
@@ -478,6 +499,7 @@ export function DecksPage({ token, bot, notify }: Props) {
               </div>
               <Button
                 variant="outline"
+                className="shrink-0 self-start sm:self-auto"
                 onClick={() => void loadMarket(true)}
               >
                 <RotateCcw className="mr-2 h-4 w-4" />
@@ -489,11 +511,11 @@ export function DecksPage({ token, bot, notify }: Props) {
                 {marketFiltered.slice(0, 200).map(entry => (
                   <Card
                     key={`${entry.kind}:${entry.name}`}
-                    className="border-slate-200 shadow-sm"
+                    className="min-w-0 border-slate-200 shadow-sm"
                   >
-                    <CardContent className="p-5">
+                    <CardContent className="p-4 sm:p-5">
                       <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex-1">
                           <div className="break-all font-semibold">{entry.name}</div>
                           <div className="mt-1 text-xs text-slate-500">
                             {kindLabel[entry.kind]} · {entry.author} · {entry.version}
@@ -501,7 +523,7 @@ export function DecksPage({ token, bot, notify }: Props) {
                         </div>
                         <DownloadCloud className="h-5 w-5 shrink-0 text-brand-500" />
                       </div>
-                      <p className="mt-3 line-clamp-3 min-h-12 text-sm text-slate-600">
+                      <p className="mt-3 line-clamp-3 min-h-12 break-words text-sm text-slate-600">
                         {entry.description}
                       </p>
                       <Button

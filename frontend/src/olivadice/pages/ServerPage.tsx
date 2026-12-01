@@ -70,7 +70,7 @@ export function ServerPage({ token, notify, onDirtyChange }: Props) {
     }
   };
   const field = (key: keyof Network, title: string, hint: string, control: React.ReactNode) => (
-    <div>
+    <div className="min-w-0">
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <label
           htmlFor={`server-${key}`}
@@ -100,8 +100,8 @@ export function ServerPage({ token, notify, onDirtyChange }: Props) {
       ) : (
         state && (
           <div className="grid gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
-            <Card className="border-slate-200 shadow-sm">
-              <CardContent className="space-y-6 p-6">
+            <Card className="min-w-0 border-slate-200 shadow-sm">
+              <CardContent className="space-y-6 p-4 sm:p-6">
                 {field(
                   'bind',
                   '监听地址',
@@ -158,9 +158,9 @@ export function ServerPage({ token, notify, onDirtyChange }: Props) {
                 </div>
               </CardContent>
             </Card>
-            <div className="space-y-4">
+            <div className="min-w-0 space-y-4">
               <Card className="border-slate-200 shadow-sm">
-                <CardContent className="space-y-3 p-5 text-sm">
+                <CardContent className="space-y-3 p-4 text-sm sm:p-5">
                   <h3 className="font-semibold">当前运行</h3>
                   <div className="text-slate-500">
                     监听{' '}
@@ -178,7 +178,7 @@ export function ServerPage({ token, notify, onDirtyChange }: Props) {
                   state.restartRequired ? 'border-amber-200 bg-amber-50' : 'border-slate-200'
                 }
               >
-                <CardContent className="space-y-3 p-5 text-sm">
+                <CardContent className="space-y-3 p-4 text-sm sm:p-5">
                   <h3 className="font-semibold">重启后生效</h3>
                   <div className="text-slate-600">
                     监听{' '}

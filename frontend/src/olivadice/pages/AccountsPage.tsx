@@ -173,8 +173,8 @@ export function AccountsPage({ token, bot, accounts, selectBot, notify }: Props)
   const OfflineBadge = () => (
     <span
       className={
-        'rounded-full bg-slate-200 px-2 py-0.5 text-[11px] font-medium ' +
-        'text-slate-500 dark:bg-slate-700 dark:text-slate-300'
+        'shrink-0 whitespace-nowrap rounded-full bg-slate-200 px-2 py-0.5 text-[11px] ' +
+        'font-medium text-slate-500 dark:bg-slate-700 dark:text-slate-300'
       }
     >
       离线
@@ -188,7 +188,7 @@ export function AccountsPage({ token, bot, accounts, selectBot, notify }: Props)
         description="切换 OlivOS 当前进程中的机器人账号，维护该账号的骰主权限。"
       />
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
-        <div className="space-y-3">
+        <div className="min-w-0 space-y-3">
           {accounts.filter(account => account.hash !== 'unity').length ? (
             accounts
               .filter(account => account.hash !== 'unity')
@@ -199,37 +199,39 @@ export function AccountsPage({ token, bot, accounts, selectBot, notify }: Props)
                     bot === account.hash ? 'ring-2 ring-brand-200' : ''
                   }`}
                 >
-                  <CardContent className="flex flex-wrap items-center gap-4 p-5">
+                  <CardContent className="flex flex-wrap items-center gap-3 p-4 sm:gap-4 sm:p-5">
                     <div
                       className={
-                        'flex h-11 w-11 items-center justify-center rounded-xl bg-brand-50 ' +
-                        'text-brand-600'
+                        'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ' +
+                        'bg-brand-50 text-brand-600 sm:h-11 sm:w-11'
                       }
                     >
                       <Bot className="h-5 w-5" />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <h3 className="truncate font-semibold">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="min-w-0 break-words font-semibold">
                           {account.platform} · {account.id}
                         </h3>
                         {bot === account.hash && (
                           <span
                             className={
-                              'rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium ' +
-                              'text-emerald-700'
+                              'shrink-0 whitespace-nowrap rounded-full bg-emerald-50 px-2 ' +
+                              'py-0.5 text-[11px] font-medium text-emerald-700 ' +
+                              'dark:bg-emerald-950/60 dark:text-emerald-300'
                             }
                           >
                             当前账号
                           </span>
                         )}
                       </div>
-                      <p className="mt-1 text-xs text-slate-500">
+                      <p className="mt-1 break-all text-xs text-slate-500">
                         {account.model || '未指定模型'} · {account.hash}
                       </p>
                     </div>
                     <Button
                       size="sm"
+                      className="shrink-0"
                       variant={bot === account.hash ? 'secondary' : 'outline'}
                       onClick={() => selectBot(account.hash)}
                     >
@@ -245,10 +247,10 @@ export function AccountsPage({ token, bot, accounts, selectBot, notify }: Props)
             />
           )}
         </div>
-        <Card className="h-fit border-slate-200 shadow-sm">
-          <CardContent className="p-5">
+        <Card className="h-fit min-w-0 border-slate-200 shadow-sm">
+          <CardContent className="p-4 sm:p-5">
             <div className="flex items-center gap-2">
-              <Crown className="h-5 w-5 text-amber-500" />
+              <Crown className="h-5 w-5 shrink-0 text-amber-500" />
               <h3 className="font-semibold">骰主列表</h3>
             </div>
             <p className="mt-2 break-all text-sm text-slate-500">
@@ -270,13 +272,17 @@ export function AccountsPage({ token, bot, accounts, selectBot, notify }: Props)
                   }}
                 >
                   <Input
+                    className="min-w-0 flex-1"
                     pattern="[A-Za-z0-9]+"
                     maxLength={32}
                     placeholder="输入用户 ID（字母或数字）"
                     value={newId}
                     onChange={event => setNewId(event.target.value)}
                   />
-                  <Button disabled={busy || !/^[A-Za-z0-9]+$/.test(newId.trim())}>
+                  <Button
+                    className="shrink-0"
+                    disabled={busy || !/^[A-Za-z0-9]+$/.test(newId.trim())}
+                  >
                     <Plus className="h-4 w-4" />
                     <span className="sr-only">添加骰主</span>
                   </Button>
@@ -319,9 +325,9 @@ export function AccountsPage({ token, bot, accounts, selectBot, notify }: Props)
         </Card>
       </div>
       <Card className="mt-5 border-slate-200 shadow-sm">
-        <CardContent className="p-5">
+        <CardContent className="p-4 sm:p-5">
           <div className="flex items-center gap-2">
-            <Link2 className="h-5 w-5 text-brand-600" />
+            <Link2 className="h-5 w-5 shrink-0 text-brand-600" />
             <h3 className="font-semibold">账号主从关系</h3>
           </div>
           <p className="mt-1 text-sm text-slate-500">
@@ -333,7 +339,7 @@ export function AccountsPage({ token, bot, accounts, selectBot, notify }: Props)
             </div>
           ) : (
             <>
-              <div className="mt-5 grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+              <div className="mt-5 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
                 <Select
                   ariaLabel="主账号"
                   value={masterBot}
@@ -349,6 +355,7 @@ export function AccountsPage({ token, bot, accounts, selectBot, notify }: Props)
                   options={[{ value: '', label: '选择从账号' }, ...relationOptions]}
                 />
                 <Button
+                  className="w-full sm:w-auto"
                   disabled={busy || !masterBot || !slaveBot || masterBot === slaveBot}
                   onClick={() => void changeRelation('link', slaveBot, masterBot)}
                 >
@@ -362,12 +369,13 @@ export function AccountsPage({ token, bot, accounts, selectBot, notify }: Props)
                     <div
                       key={`${item.master}:${item.slave}`}
                       className={
-                        `flex flex-wrap items-center gap-3 rounded-lg border bg-slate-50 px-4 ` +
-                        `py-3 text-sm dark:border-slate-700 dark:bg-slate-800/60`
+                        `flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border ` +
+                        `bg-slate-50 px-3.5 py-3 text-sm dark:border-slate-700 ` +
+                        `dark:bg-slate-800/60 sm:px-4`
                       }
                     >
                       <span
-                        className="font-medium"
+                        className="break-all font-medium"
                         title={item.master}
                       >
                         {relationLabel(item.master, item.masterOnline)}
@@ -375,7 +383,7 @@ export function AccountsPage({ token, bot, accounts, selectBot, notify }: Props)
                       {!item.masterOnline && <OfflineBadge />}
                       <ArrowRelation />
                       <span
-                        className="font-medium"
+                        className="break-all font-medium"
                         title={item.slave}
                       >
                         {relationLabel(item.slave, item.slaveOnline)}
@@ -384,7 +392,7 @@ export function AccountsPage({ token, bot, accounts, selectBot, notify }: Props)
                       <Button
                         size="sm"
                         variant="ghost"
-                        className="ml-auto text-rose-600"
+                        className="ml-auto shrink-0 text-rose-600"
                         disabled={busy}
                         onClick={() => void unlink(item.slave)}
                       >
@@ -402,7 +410,7 @@ export function AccountsPage({ token, bot, accounts, selectBot, notify }: Props)
         </CardContent>
       </Card>
       <Card className="mt-5 border-slate-200 shadow-sm">
-        <CardContent className="p-5">
+        <CardContent className="p-4 sm:p-5">
           <h3 className="font-semibold">账号数据迁移</h3>
           <p className="mt-1 text-sm text-slate-500">
             目标账号为当前选择的账号；导入前 OlivaDiceMaster 会自动备份目标账号已有数据。
@@ -410,8 +418,8 @@ export function AccountsPage({ token, bot, accounts, selectBot, notify }: Props)
           {bot === 'unity' ? (
             <Empty title="请先选择目标账号" />
           ) : (
-            <div className="mt-5 grid gap-5 lg:grid-cols-3">
-              <div className="space-y-3 rounded-xl border bg-slate-50 p-4">
+            <div className="mt-5 grid gap-4 sm:gap-5 lg:grid-cols-3">
+              <div className="min-w-0 space-y-3 rounded-xl border bg-slate-50 p-4">
                 <div className="text-sm font-semibold">从其他账号复制</div>
                 <Select
                   ariaLabel="数据源账号"
@@ -433,7 +441,7 @@ export function AccountsPage({ token, bot, accounts, selectBot, notify }: Props)
                   复制到当前账号
                 </Button>
               </div>
-              <div className="space-y-3 rounded-xl border bg-slate-50 p-4">
+              <div className="min-w-0 space-y-3 rounded-xl border bg-slate-50 p-4">
                 <div className="text-sm font-semibold">导出账号压缩包</div>
                 <p className="text-xs text-slate-500">打包当前账号的数据目录供跨平台迁移。</p>
                 <Button
@@ -446,12 +454,13 @@ export function AccountsPage({ token, bot, accounts, selectBot, notify }: Props)
                   下载 ZIP
                 </Button>
               </div>
-              <div className="space-y-3 rounded-xl border bg-slate-50 p-4">
+              <div className="min-w-0 space-y-3 rounded-xl border bg-slate-50 p-4">
                 <div className="text-sm font-semibold">从压缩包导入</div>
                 <Input
                   type="file"
                   accept=".zip,application/zip"
                   aria-label="账号压缩包"
+                  className="min-w-0 text-xs file:mr-2 file:text-xs"
                   onChange={event => {
                     const file = event.target.files?.[0] || null;
                     setZipFile(file);
@@ -484,5 +493,5 @@ export function AccountsPage({ token, bot, accounts, selectBot, notify }: Props)
   );
 }
 function ArrowRelation() {
-  return <span className="text-xs text-slate-400">主 → 从</span>;
+  return <span className="shrink-0 whitespace-nowrap text-xs text-slate-400">主 → 从</span>;
 }
