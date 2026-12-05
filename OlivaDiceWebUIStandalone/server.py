@@ -16,10 +16,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from . import _REPLY_FIELD_REGISTRY
+
 try:
-    from . import chance_custom, deck_management, gui_parity, service
+    from . import chance_custom, deck_management, gui_parity, reply_fields, service
 except ImportError:  # Shared source lives in the official package before packaging.
-    from OlivaDiceWebUI import chance_custom, deck_management, gui_parity, service
+    from OlivaDiceWebUI import chance_custom, deck_management, gui_parity, reply_fields, service
 
 
 CONFIG_DIR = Path('./plugin/data/OlivaDiceWebUIStandalone')
@@ -477,7 +479,10 @@ def handler_factory(proc, token):
                 elif path.path == '/api/switches':
                     self._send(200, {'switches': service.switches(proc, bot_hash)})
                 elif path.path == '/api/replies':
-                    self._send(200, {'replies': service.replies(proc, bot_hash)})
+                    self._send(200, {
+                        'replies': service.replies(proc, bot_hash, reply_registry=_REPLY_FIELD_REGISTRY),
+                        'reply_tools': reply_fields.reply_tools(),
+                    })
                 elif path.path == '/api/masters':
                     self._send(200, {'masters': service.masters(proc, bot_hash)})
                 elif path.path == '/api/relations':

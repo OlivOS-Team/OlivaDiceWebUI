@@ -8,6 +8,8 @@ import re
 import threading
 from pathlib import Path
 
+from . import reply_fields
+
 LOCK = threading.RLock()
 REPLY_NOTES = json.loads(Path(__file__).with_name('reply_notes.json').read_text(encoding='utf-8'))
 SWITCH_NOTES = json.loads(Path(__file__).with_name('switch_notes.json').read_text(encoding='utf-8'))
@@ -174,13 +176,16 @@ def set_switch(proc, bot_hash, key, value):
         return _save_value(values, key, value, console.saveConsoleSwitch)
 
 
-def replies(proc, bot_hash):
+def replies(proc, bot_hash, reply_registry=None):
     _check_account(proc, bot_hash, False)
     with LOCK:
         core = _core()
         values = core.msgCustom.dictStrCustomDict.get(bot_hash, {})
         from . import gui_parity
         defaults = gui_parity._reply_defaults(proc, bot_hash)
+        registry = reply_registry if reply_registry is not None else reply_fields.REGISTRY
+        available = proc.get_plugin_list() if hasattr(proc, 'get_plugin_list') else ['OlivaDiceCore']
+        declarations = registry.snapshot(available)
         result = []
         for key, value in values.items():
             if not isinstance(key, str) or not isinstance(value, str):
@@ -193,7 +198,10 @@ def replies(proc, bot_hash):
                 modified = value != default
             else:
                 modified = True
-            result.append({'key': key, 'value': value, 'note': REPLY_NOTES.get(key, ''),
+            declaration = declarations.get(key)
+            metadata = declaration['metadata'] if declaration else reply_fields.undeclared_metadata()
+            note = declaration['note'] if declaration and declaration['note'] else REPLY_NOTES.get(key, '')
+            result.append({'key': key, 'value': value, 'note': note, 'field_metadata': metadata,
                            'modified': modified, 'default': default if isinstance(default, str) else None})
         return result
 

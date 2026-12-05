@@ -4,8 +4,17 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { api, botQuery, readJsonFile, saveJsonFile, type Reply } from '../api';
+import {
+  api,
+  botQuery,
+  readJsonFile,
+  saveJsonFile,
+  type Reply,
+  type RepliesResponse,
+  type ReplyTool,
+} from '../api';
 import { ReplyEditor } from '../replyHighlight';
+import type { EditorSelection, SyntaxEditorControl } from '../syntaxEditor';
 import {
   Busy,
   Empty,
@@ -23,9 +32,11 @@ type Props = {
   onDirtyChange: (dirty: boolean) => void;
 };
 const PAGE_SIZE = 100;
+const REPLY_LIMIT = 20000;
 export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
   const confirm = useConfirm();
   const [items, setItems] = React.useState<Reply[]>([]);
+  const [tools, setTools] = React.useState<ReplyTool[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [query, setQuery] = React.useState('');
   const [statusFilter, setStatusFilter] = React.useState<'all' | 'modified' | 'unmodified'>('all');
@@ -41,15 +52,21 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
   const inputRef = React.useRef<HTMLInputElement>(null);
   const listRef = React.useRef<HTMLDivElement>(null);
   const editorRef = React.useRef<HTMLDivElement>(null);
+  const contentRef = React.useRef<SyntaxEditorControl>(null);
+  const limitExceeded = React.useCallback(
+    () => notify(`回复内容不能超过 ${REPLY_LIMIT} 字，已取消本次输入，未截断内容。`, true),
+    [notify],
+  );
   const scrollToEditorOnMobile = () => scrollIntoViewOnMobile(editorRef.current);
   const load = React.useCallback(async () => {
     setLoading(true);
     try {
       const [replies, recover] = await Promise.all([
-        api<{ replies: Reply[] }>(`/api/replies${botQuery(bot)}`, token),
+        api<RepliesResponse>(`/api/replies${botQuery(bot)}`, token),
         api<{ modules: string[] }>(`/api/recover-modules${botQuery(bot)}`, token),
       ]);
       setItems(replies.replies);
+      setTools(replies.reply_tools);
       setSelected(current =>
         replies.replies.some(item => item.key === current)
           ? current
@@ -71,6 +88,19 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
     void load();
   }, [load]);
   const active = items.find(item => item.key === selected);
+  const metadata = creating ? undefined : active?.field_metadata;
+  const fields = React.useMemo(
+    () => [...new Map(metadata?.fields.map(field => [field.name, field])).values()],
+    [metadata],
+  );
+  const fieldNames = React.useMemo(() => new Set(fields.map(field => field.name)), [fields]);
+  const insert = (text: string, selection?: EditorSelection) => {
+    if (busy || loading) return;
+    const result = contentRef.current?.insertText(text, selection);
+    if (result === 'too-long') limitExceeded();
+    else if (result === 'composing') notify('请先完成输入法选字，再插入字段或工具。', true);
+    else if (result !== 'inserted') notify('浏览器未能插入内容，请在编辑器中手工输入。', true);
+  };
   React.useEffect(() => {
     if (!creating) setDraft(active?.value || '');
   }, [active?.key, active?.value, creating]);
@@ -145,6 +175,10 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
     }
   };
   const save = async () => {
+    if (draft.length > REPLY_LIMIT) {
+      notify(`回复内容不能超过 ${REPLY_LIMIT} 字，请缩短后再保存。`, true);
+      return;
+    }
     if (creating) {
       if (!newKey.trim()) {
         notify('请输入回复键', true);
@@ -538,9 +572,113 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
                         'text-xs text-slate-600'
                       }
                     >
-                      {draft.length} / 20000 字
+                      {draft.length} / {REPLY_LIMIT} 字
                     </span>
                   </div>
+                  <section
+                    className="mt-5 space-y-3"
+                    aria-labelledby="reply-fields-title"
+                  >
+                    <h4
+                      id="reply-fields-title"
+                      className="text-sm font-medium"
+                    >
+                      当前回复字段
+                    </h4>
+                    <p className="break-words whitespace-pre-line text-xs text-muted-foreground">
+                      {metadata?.description ||
+                        (metadata?.declared
+                          ? '字段以当前词条声明为准，不会自动补充其他变量。'
+                          : '插件未声明字段能力，仍可手工编辑并保存原有语法。')}
+                    </p>
+                    {metadata?.owner && (
+                      <p className="break-all text-xs text-muted-foreground">
+                        声明来源：{metadata.owner}
+                      </p>
+                    )}
+                    {fields.length ? (
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        {fields.map((field, index) => (
+                          <div
+                            key={field.name}
+                            className="min-w-0 space-y-1.5"
+                          >
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-auto min-h-9 max-w-full flex-wrap justify-start gap-x-2 gap-y-1 whitespace-normal py-2 text-left"
+                              disabled={busy}
+                              aria-describedby={`reply-field-${index}-description`}
+                              onClick={() => insert(`{${field.name}}`)}
+                            >
+                              <span className="break-words">{field.label}</span>
+                              <code className="break-all text-xs">{`{${field.name}}`}</code>
+                            </Button>
+                            <p
+                              id={`reply-field-${index}-description`}
+                              className="break-words whitespace-pre-line text-xs text-muted-foreground"
+                            >
+                              {field.description}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">
+                        当前回复没有已声明的可插入字段。
+                      </p>
+                    )}
+                  </section>
+                  <section
+                    className="mt-5 space-y-3"
+                    aria-labelledby="reply-tools-title"
+                  >
+                    <h4
+                      id="reply-tools-title"
+                      className="text-sm font-medium"
+                    >
+                      通用语法与图片
+                    </h4>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {tools.map((tool, index) => {
+                        const supported = tool.requires.every(capability =>
+                          metadata?.capabilities.includes(capability),
+                        );
+                        return (
+                          <div
+                            key={tool.id}
+                            className="min-w-0 space-y-1.5"
+                          >
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-auto min-h-9 max-w-full flex-wrap justify-start gap-x-2 gap-y-1 whitespace-normal py-2 text-left"
+                              disabled={busy || !supported}
+                              aria-describedby={`reply-tool-${index}-description`}
+                              onClick={() => insert(tool.text, tool.selection)}
+                            >
+                              <span className="break-words">{tool.label}</span>
+                              <code className="break-all text-xs">{tool.text}</code>
+                            </Button>
+                            <div
+                              id={`reply-tool-${index}-description`}
+                              className="space-y-1 break-words whitespace-pre-line text-xs text-muted-foreground"
+                            >
+                              <p>{tool.description}</p>
+                              {!supported && (
+                                <p>
+                                  不可用：当前回复未声明此工具所需能力。
+                                  {metadata?.description || '插件未声明字段能力。'}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
                   <div className="mt-5 sm:mt-6">
                     <label
                       htmlFor="reply-content"
@@ -548,12 +686,20 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
                     >
                       回复内容
                     </label>
+                    <p className="mb-2 text-xs text-muted-foreground">
+                      点击上方按钮可替换选中文字；没有选区时在上次光标处插入，未聚焦时追加到末尾。插入后仍需手动保存。
+                    </p>
                     <ReplyEditor
+                      key={creating ? 'new' : selected}
                       id="reply-content"
                       className="min-h-[240px] sm:min-h-[320px]"
                       value={draft}
-                      maxLength={20000}
+                      maxLength={REPLY_LIMIT}
                       onChange={setDraft}
+                      fields={fieldNames}
+                      controlRef={contentRef}
+                      onLimitExceeded={limitExceeded}
+                      disabled={busy}
                     />
                   </div>
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-2">

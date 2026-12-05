@@ -1,5 +1,5 @@
 import React from 'react';
-import { SyntaxEditor } from './syntaxEditor';
+import { SyntaxEditor, type SyntaxEditorControl } from './syntaxEditor';
 
 /**
  * OlivaDice reply highlighter.
@@ -13,7 +13,7 @@ export type ReplyTokenKind =
   'text' | 'brace' | 'var' | 'special' | 'escape' | 'deck' | 'split' | 'open';
 export type ReplyToken = { k: ReplyTokenKind; v: string; d: number };
 
-const SPECIALS = new Set(['DEVIDE', 'OR']);
+const SPECIALS: Record<string, true> = { DEVIDE: true, OR: true, SPLIT: true };
 const T_VAR = /^t[A-Za-z][A-Za-z0-9_]*$/;
 const ESCAPE = /^\\[nrtfbav]$/;
 
@@ -24,10 +24,10 @@ function emit(tokens: ReplyToken[], k: ReplyTokenKind, v: string, d: number) {
   else tokens.push({ k, v, d });
 }
 
-function keyKind(key: string): ReplyTokenKind {
-  if (SPECIALS.has(key)) return 'special';
+function keyKind(key: string, fields: ReadonlySet<string>): ReplyTokenKind {
+  if (SPECIALS[key] === true) return 'special';
   if (ESCAPE.test(key)) return 'escape';
-  if (T_VAR.test(key)) return 'var';
+  if (fields.has(key) || T_VAR.test(key)) return 'var';
   return 'deck';
 }
 
@@ -43,7 +43,14 @@ function matchingBrace(src: string, from: number, end: number): number {
   return -1;
 }
 
-function parseReply(src: string, tokens: ReplyToken[], from: number, end: number, depth: number) {
+function parseReply(
+  src: string,
+  tokens: ReplyToken[],
+  from: number,
+  end: number,
+  depth: number,
+  fields: ReadonlySet<string>,
+) {
   let i = from;
   while (i < end) {
     if (src[i] === '{') {
@@ -51,9 +58,9 @@ function parseReply(src: string, tokens: ReplyToken[], from: number, end: number
       const bound = close === -1 ? end : close;
       const inner = src.slice(i + 1, bound);
       emit(tokens, close === -1 ? 'open' : 'brace', '{', depth);
-      if (inner.includes('{')) parseReply(src, tokens, i + 1, bound, depth + 1);
+      if (inner.includes('{')) parseReply(src, tokens, i + 1, bound, depth + 1, fields);
       else if (close === -1) emit(tokens, 'open', inner, depth);
-      else emit(tokens, keyKind(inner), inner, depth);
+      else emit(tokens, keyKind(inner, fields), inner, depth);
       if (close !== -1) emit(tokens, 'brace', '}', depth);
       i = close === -1 ? end : close + 1;
       continue;
@@ -68,9 +75,9 @@ function parseReply(src: string, tokens: ReplyToken[], from: number, end: number
   }
 }
 
-export function tokenizeReply(src: string): ReplyToken[] {
+export function tokenizeReply(src: string, fields: ReadonlySet<string>): ReplyToken[] {
   const tokens: ReplyToken[] = [];
-  parseReply(src, tokens, 0, src.length, 0);
+  parseReply(src, tokens, 0, src.length, 0, fields);
   return tokens;
 }
 
@@ -82,6 +89,9 @@ type EditorProps = {
   id?: string;
   disabled?: boolean;
   placeholder?: string;
+  fields: ReadonlySet<string>;
+  controlRef?: React.Ref<SyntaxEditorControl>;
+  onLimitExceeded?: () => void;
 };
 
 export function ReplyEditor({
@@ -92,14 +102,17 @@ export function ReplyEditor({
   id,
   disabled,
   placeholder,
+  fields,
+  controlRef,
+  onLimitExceeded,
 }: EditorProps) {
   const tokens = React.useMemo(
     () =>
-      tokenizeReply(value).map(token => ({
+      tokenizeReply(value, fields).map(token => ({
         className: `rv-token rv-${token.k} rv-d${token.d % 4}`,
         v: token.v,
       })),
-    [value],
+    [value, fields],
   );
   return (
     <SyntaxEditor
@@ -113,6 +126,8 @@ export function ReplyEditor({
       id={id}
       disabled={disabled}
       placeholder={placeholder}
+      controlRef={controlRef}
+      onLimitExceeded={onLimitExceeded}
     />
   );
 }

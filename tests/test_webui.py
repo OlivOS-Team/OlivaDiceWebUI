@@ -108,6 +108,9 @@ class WebUITest(unittest.TestCase):
         hello = next(item for item in service.replies(FakeProc(), 'bot-1') if item['key'] == 'strHello')
         self.assertTrue(hello['modified'])
         self.assertEqual(hello['default'], '默认回复')
+        self.assertTrue(hello['field_metadata']['declared'])
+        self.assertEqual(hello['field_metadata']['owner'], 'OlivaDiceCore')
+        self.assertEqual(hello['field_metadata']['fields'], [])
         # Saving the default text unmarks the reply and drops the stale ledger entry.
         service.set_reply(FakeProc(), 'bot-1', 'strHello', '默认回复')
         hello = next(item for item in service.replies(FakeProc(), 'bot-1') if item['key'] == 'strHello')
@@ -118,6 +121,8 @@ class WebUITest(unittest.TestCase):
         mine = next(item for item in service.replies(FakeProc(), 'bot-1') if item['key'] == 'strMine')
         self.assertTrue(mine['modified'])
         self.assertIsNone(mine['default'])
+        self.assertFalse(mine['field_metadata']['declared'])
+        self.assertEqual(mine['field_metadata']['capabilities'], [])
 
     def test_more_than_one_thousand_replies_are_available(self):
         values = {f'strCustom{index:04d}': f'回复 {index}' for index in range(1001)}
@@ -501,6 +506,12 @@ class WebUITest(unittest.TestCase):
             status, body = request('/api/accounts', {'Authorization': 'Bearer test-token'})
             self.assertEqual(status, 200)
             self.assertEqual(json.loads(body)['accounts'][1]['hash'], 'bot-1')
+            status, body = request('/api/replies?bot=bot-1', {'Authorization': 'Bearer test-token'})
+            self.assertEqual(status, 200)
+            reply_payload = json.loads(body)
+            self.assertEqual(set(reply_payload), {'replies', 'reply_tools'})
+            self.assertEqual(reply_payload['replies'][0]['field_metadata']['owner'], 'OlivaDiceCore')
+            self.assertEqual(len(reply_payload['reply_tools']), 6)
             status, page = request('/')
             self.assertEqual(status, 200)
             self.assertIn(b'id="root"', page)
@@ -882,6 +893,10 @@ class WebUITest(unittest.TestCase):
         accounts = bridge.request(proc, {'method': 'GET', 'path': '/api/accounts'})
         self.assertEqual(accounts['version'], bridge.plugin_version())
         self.assertEqual(accounts['accounts'][1]['hash'], 'bot-1')
+        replies = bridge.request(proc, {'method': 'GET', 'path': '/api/replies?bot=bot-1'})
+        self.assertEqual(set(replies), {'replies', 'reply_tools'})
+        self.assertEqual(replies['replies'], service.replies(proc, 'bot-1'))
+        self.assertEqual(len(replies['reply_tools']), 6)
         result = bridge.request(proc, {'method': 'POST', 'path': '/api/switches',
                                       'data': {'bot': 'bot-1', 'key': 'globalEnable', 'value': 0}})
         self.assertEqual(result, {'value': 0})

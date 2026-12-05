@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import chance_custom, deck_management, gui_parity, service
+from . import chance_custom, deck_management, gui_parity, reply_fields, service
 
 
 APP_FILE = Path(__file__).with_name('app.json')
@@ -76,7 +76,7 @@ def _get(proc, path, query):
     if path == '/api/switches':
         return {'switches': service.switches(proc, bot_hash)}
     if path == '/api/replies':
-        return {'replies': service.replies(proc, bot_hash)}
+        return {'replies': service.replies(proc, bot_hash), 'reply_tools': reply_fields.reply_tools()}
     if path == '/api/masters':
         return {'masters': service.masters(proc, bot_hash)}
     if path == '/api/relations':
