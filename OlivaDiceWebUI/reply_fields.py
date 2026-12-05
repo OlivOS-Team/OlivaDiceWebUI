@@ -8,7 +8,8 @@ from pathlib import Path
 
 
 REPLY_FIELD_API_VERSION = 1
-_CAPABILITIES = frozenset(('core_format', 'message_output', 'message_split'))
+DEFAULT_CAPABILITIES = ('core_format', 'message_output', 'message_split')
+_CAPABILITIES = frozenset(DEFAULT_CAPABILITIES)
 _OFFICIAL_OWNERS = frozenset((
     'OlivaDiceCore', 'OlivaDiceJoy', 'OlivaDiceMaster',
     'OlivaDiceLogger', 'OlivaDiceOdyssey', 'OlivaStoryCore',
@@ -16,25 +17,19 @@ _OFFICIAL_OWNERS = frozenset((
 
 REPLY_TOOLS = (
     {'id': 'newline', 'label': '换行', 'text': r'{\n}',
-     'description': '同一条消息内换行；不产生新消息。', 'requires': ['core_format']},
+     'description': '在同一条消息内换行', 'requires': ['core_format']},
     {'id': 'tab', 'label': '制表符', 'text': r'{\t}',
-     'description': '插入制表符；客户端不保证列对齐。', 'requires': ['core_format']},
+     'description': '插入制表符', 'requires': ['core_format']},
     {'id': 'split', 'label': '分条发送', 'text': '{SPLIT}',
-     'description': '把前后内容分条发送，仍受分页数量、延迟等设置限制。',
+     'description': '将前后内容拆成多条发送',
      'requires': ['message_output', 'message_split']},
     {'id': 'random', 'label': '随机回复分隔', 'text': '|',
-     'description': '仅插入一个竖线，无反斜杠。分开候选文案，运行时随机选择一段，不是依次发送。',
+     'description': '分隔多条候选文案，随机发送一段',
      'requires': ['core_format']},
     {'id': 'literal_pipe', 'label': '普通竖线', 'text': '{OR}',
-     'description': '输出字面的竖线，不参与随机选择。', 'requires': ['core_format']},
+     'description': '输出普通竖线字符', 'requires': ['core_format']},
     {'id': 'image', 'label': '图片', 'text': '[CQ:image,file=reply/图片名.png]',
-     'description': '文件须放在运行 OlivOS 的机器上，不是浏览器所在机器。示例位置为 '
-                    'OlivOS目录/data/images/reply/图片名.png；reply/ 只是建议目录。'
-                    '子目录示例：data/images/reply/表情/开心.png 写成 file=reply/表情/开心.png。'
-                    '可手工建立子文件夹，路径统一用 /，保留扩展名并注意 Linux 大小写。'
-                    '相对路径不要再次加 data/images/。本按钮不上传、不创建文件夹、不验证文件存在；'
-                    '插入成功不代表发送成功。文件名尽量避免 CQ 参数分隔符、方括号和竖线，'
-                    '竖线在 Core 模板中还有随机分隔含义。图片发送取决于目标平台与适配器。',
+     'description': '位于data/images/，支持子目录',
      'requires': ['message_output'], 'selection': {'start': 21, 'end': 28}},
 )
 
@@ -62,7 +57,7 @@ def _normalize(owner, replies, builtin=False):
         if not isinstance(declaration, dict):
             _error(owner, key, '声明类型错误')
         allowed = {'note', 'fields', 'capabilities', 'description'}
-        if set(declaration) - allowed or not {'fields', 'capabilities'} <= set(declaration):
+        if set(declaration) - allowed or 'fields' not in declaration:
             _error(owner, key, '声明结构错误')
         note = _text(declaration.get('note', ''), owner, key, 'note 类型错误', allow_empty=builtin)
         description = _text(declaration.get('description', note), owner, key,
@@ -82,7 +77,7 @@ def _normalize(owner, replies, builtin=False):
                 'label': _text(field['label'], owner, key, 'label 类型错误'),
                 'description': _text(field['description'], owner, key, '字段说明类型错误'),
             })
-        capabilities = declaration['capabilities']
+        capabilities = declaration.get('capabilities', list(DEFAULT_CAPABILITIES))
         if not isinstance(capabilities, list) or any(
                 not isinstance(value, str) or value not in _CAPABILITIES for value in capabilities):
             _error(owner, key, 'capabilities 类型错误')
@@ -153,9 +148,8 @@ class ReplyFieldRegistry:
 
 def undeclared_metadata():
     return {'owner': None, 'declared': False,
-            'description': ('字段元数据不可用，仍可手工编辑回复。' if _BUILTIN_FAILED
-                            else '插件未声明字段能力，仍可手工编辑回复；不保证变量或通用语法有效。'),
-            'fields': [], 'capabilities': []}
+            'description': '可手工编辑回复内容',
+            'fields': [], 'capabilities': list(DEFAULT_CAPABILITIES)}
 
 
 def reply_tools():

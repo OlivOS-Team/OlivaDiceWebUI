@@ -1,5 +1,15 @@
 import React from 'react';
-import { Download, Plus, RotateCcw, Save, Settings2, Sparkles, Trash2, Upload } from 'lucide-react';
+import {
+  ChevronDown,
+  Download,
+  Plus,
+  RotateCcw,
+  Save,
+  Settings2,
+  Sparkles,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -48,6 +58,7 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
   const [modules, setModules] = React.useState<string[]>([]);
   const [modulesDraft, setModulesDraft] = React.useState('');
   const [modulesOpen, setModulesOpen] = React.useState(false);
+  const [expandedIds, setExpandedIds] = React.useState<Set<string>>(() => new Set());
   const [busy, setBusy] = React.useState(false);
   const inputRef = React.useRef<HTMLInputElement>(null);
   const listRef = React.useRef<HTMLDivElement>(null);
@@ -94,6 +105,23 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
     [metadata],
   );
   const fieldNames = React.useMemo(() => new Set(fields.map(field => field.name)), [fields]);
+  const visibleTools = React.useMemo(() => {
+    if (creating || !metadata) return tools;
+    return tools.filter(tool =>
+      tool.requires.every(capability => metadata.capabilities.includes(capability)),
+    );
+  }, [creating, metadata, tools]);
+  React.useEffect(() => {
+    setExpandedIds(new Set());
+  }, [creating, selected]);
+  const toggleExpanded = (id: string) => {
+    setExpandedIds(current => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
   const insert = (text: string, selection?: EditorSelection) => {
     if (busy || loading) return;
     const result = contentRef.current?.insertText(text, selection);
@@ -305,6 +333,61 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
     )
       await manage(action, undefined, key);
   };
+  const renderInsertItem = (
+    itemId: string,
+    descriptionId: string,
+    code: string,
+    label: string,
+    description: string,
+    onInsert: () => void,
+  ) => {
+    const open = expandedIds.has(itemId);
+    return (
+      <div
+        key={itemId}
+        className="min-w-0 space-y-1"
+      >
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-auto min-h-7 max-w-full shrink-0 whitespace-normal px-2.5 py-1 text-left font-mono text-xs"
+            disabled={busy}
+            aria-label={`插入 ${label} ${code}`}
+            onClick={onInsert}
+          >
+            <span className="break-all">{code}</span>
+          </Button>
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={descriptionId}
+            onClick={() => toggleExpanded(itemId)}
+            className="inline-flex min-w-0 items-center gap-1 rounded px-1 py-0.5 text-left text-xs text-foreground transition-colors hover:text-brand-600 dark:hover:text-brand-300"
+          >
+            <span className="break-words font-medium">{label}</span>
+            <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-normal text-muted-foreground">
+              说明
+              <ChevronDown
+                className={`h-3 w-3 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}
+              />
+            </span>
+          </button>
+        </div>
+        {open && (
+          <p
+            id={descriptionId}
+            className="break-words pl-1 text-xs leading-5 text-muted-foreground"
+          >
+            {description}
+          </p>
+        )}
+      </div>
+    );
+  };
+  const showFieldsSection = !creating && fields.length > 0;
+  const hasInsertItems = showFieldsSection || visibleTools.length > 0;
   return (
     <>
       <SectionTitle
@@ -404,7 +487,7 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
       {loading ? (
         <Busy />
       ) : (
-        <div className="grid gap-4 lg:min-h-[600px] lg:grid-cols-[320px_minmax(0,1fr)]">
+        <div className="grid gap-4 lg:min-h-[600px] lg:grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)]">
           <Card className="flex min-h-0 min-w-0 flex-col overflow-hidden border-slate-200 shadow-sm">
             <div className="space-y-3 border-b p-3.5 sm:p-4">
               <SearchField
@@ -528,7 +611,7 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
             ref={editorRef}
             className="min-w-0 scroll-mt-28 border-slate-200 shadow-sm"
           >
-            <CardContent className="p-4 sm:p-5 md:p-7">
+            <CardContent className="p-4 sm:p-5 md:p-6">
               {creating || active ? (
                 <>
                   <div className="flex flex-wrap items-start justify-between gap-3">
@@ -575,132 +658,106 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
                       {draft.length} / {REPLY_LIMIT} 字
                     </span>
                   </div>
-                  <section
-                    className="mt-5 space-y-3"
-                    aria-labelledby="reply-fields-title"
+                  <div
+                    className={
+                      hasInsertItems ? 'mt-5 grid gap-5 md:grid-cols-2 md:items-start' : 'mt-5'
+                    }
                   >
-                    <h4
-                      id="reply-fields-title"
-                      className="text-sm font-medium"
-                    >
-                      当前回复字段
-                    </h4>
-                    <p className="break-words whitespace-pre-line text-xs text-muted-foreground">
-                      {metadata?.description ||
-                        (metadata?.declared
-                          ? '字段以当前词条声明为准，不会自动补充其他变量。'
-                          : '插件未声明字段能力，仍可手工编辑并保存原有语法。')}
-                    </p>
-                    {metadata?.owner && (
-                      <p className="break-all text-xs text-muted-foreground">
-                        声明来源：{metadata.owner}
-                      </p>
-                    )}
-                    {fields.length ? (
-                      <div className="grid gap-3 sm:grid-cols-2">
-                        {fields.map((field, index) => (
-                          <div
-                            key={field.name}
-                            className="min-w-0 space-y-1.5"
+                    <div className="min-w-0">
+                      <label
+                        htmlFor="reply-content"
+                        className="mb-2 block text-sm font-medium"
+                      >
+                        回复内容
+                      </label>
+                      {hasInsertItems && (
+                        <p className="mb-2 text-xs text-muted-foreground">
+                          点击右侧按钮在光标处插入；插入后仍需手动保存。
+                        </p>
+                      )}
+                      <ReplyEditor
+                        key={creating ? 'new' : selected}
+                        id="reply-content"
+                        className="min-h-[240px] sm:min-h-[320px] md:min-h-[420px]"
+                        value={draft}
+                        maxLength={REPLY_LIMIT}
+                        onChange={setDraft}
+                        fields={fieldNames}
+                        controlRef={contentRef}
+                        onLimitExceeded={limitExceeded}
+                        disabled={busy}
+                      />
+                    </div>
+                    {hasInsertItems && (
+                      <div
+                        className={
+                          'min-w-0 space-y-4 rounded-xl border border-border/70 bg-muted/25 p-3.5 ' +
+                          'md:max-h-[540px] md:overflow-y-auto'
+                        }
+                      >
+                        {showFieldsSection && (
+                          <section
+                            className="space-y-2.5"
+                            aria-labelledby="reply-fields-title"
                           >
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              className="h-auto min-h-9 max-w-full flex-wrap justify-start gap-x-2 gap-y-1 whitespace-normal py-2 text-left"
-                              disabled={busy}
-                              aria-describedby={`reply-field-${index}-description`}
-                              onClick={() => insert(`{${field.name}}`)}
-                            >
-                              <span className="break-words">{field.label}</span>
-                              <code className="break-all text-xs">{`{${field.name}}`}</code>
-                            </Button>
-                            <p
-                              id={`reply-field-${index}-description`}
-                              className="break-words whitespace-pre-line text-xs text-muted-foreground"
-                            >
-                              {field.description}
-                            </p>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="text-xs text-muted-foreground">
-                        当前回复没有已声明的可插入字段。
-                      </p>
-                    )}
-                  </section>
-                  <section
-                    className="mt-5 space-y-3"
-                    aria-labelledby="reply-tools-title"
-                  >
-                    <h4
-                      id="reply-tools-title"
-                      className="text-sm font-medium"
-                    >
-                      通用语法与图片
-                    </h4>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      {tools.map((tool, index) => {
-                        const supported = tool.requires.every(capability =>
-                          metadata?.capabilities.includes(capability),
-                        );
-                        return (
-                          <div
-                            key={tool.id}
-                            className="min-w-0 space-y-1.5"
-                          >
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              className="h-auto min-h-9 max-w-full flex-wrap justify-start gap-x-2 gap-y-1 whitespace-normal py-2 text-left"
-                              disabled={busy || !supported}
-                              aria-describedby={`reply-tool-${index}-description`}
-                              onClick={() => insert(tool.text, tool.selection)}
-                            >
-                              <span className="break-words">{tool.label}</span>
-                              <code className="break-all text-xs">{tool.text}</code>
-                            </Button>
-                            <div
-                              id={`reply-tool-${index}-description`}
-                              className="space-y-1 break-words whitespace-pre-line text-xs text-muted-foreground"
-                            >
-                              <p>{tool.description}</p>
-                              {!supported && (
-                                <p>
-                                  不可用：当前回复未声明此工具所需能力。
-                                  {metadata?.description || '插件未声明字段能力。'}
-                                </p>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <h4
+                                id="reply-fields-title"
+                                className="text-sm font-medium"
+                              >
+                                当前回复字段
+                              </h4>
+                              {metadata?.owner && (
+                                <span className="text-[11px] text-muted-foreground">
+                                  {metadata.owner}
+                                </span>
                               )}
                             </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </section>
-                  <div className="mt-5 sm:mt-6">
-                    <label
-                      htmlFor="reply-content"
-                      className="mb-2 block text-sm font-medium"
-                    >
-                      回复内容
-                    </label>
-                    <p className="mb-2 text-xs text-muted-foreground">
-                      点击上方按钮可替换选中文字；没有选区时在上次光标处插入，未聚焦时追加到末尾。插入后仍需手动保存。
-                    </p>
-                    <ReplyEditor
-                      key={creating ? 'new' : selected}
-                      id="reply-content"
-                      className="min-h-[240px] sm:min-h-[320px]"
-                      value={draft}
-                      maxLength={REPLY_LIMIT}
-                      onChange={setDraft}
-                      fields={fieldNames}
-                      controlRef={contentRef}
-                      onLimitExceeded={limitExceeded}
-                      disabled={busy}
-                    />
+                            <div className="space-y-2">
+                              {fields.map((field, index) =>
+                                renderInsertItem(
+                                  `field:${field.name}`,
+                                  `reply-field-${index}-desc`,
+                                  `{${field.name}}`,
+                                  field.label,
+                                  field.description,
+                                  () => insert(`{${field.name}}`),
+                                ),
+                              )}
+                            </div>
+                          </section>
+                        )}
+                        {visibleTools.length > 0 && (
+                          <section
+                            className={
+                              showFieldsSection
+                                ? 'space-y-2.5 border-t border-border/60 pt-3.5'
+                                : 'space-y-2.5'
+                            }
+                            aria-labelledby="reply-tools-title"
+                          >
+                            <h4
+                              id="reply-tools-title"
+                              className="text-sm font-medium"
+                            >
+                              通用语法与图片
+                            </h4>
+                            <div className="space-y-2">
+                              {visibleTools.map((tool, index) =>
+                                renderInsertItem(
+                                  `tool:${tool.id}`,
+                                  `reply-tool-${index}-desc`,
+                                  tool.text,
+                                  tool.label,
+                                  tool.description,
+                                  () => insert(tool.text, tool.selection),
+                                ),
+                              )}
+                            </div>
+                          </section>
+                        )}
+                      </div>
+                    )}
                   </div>
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
                     <div>

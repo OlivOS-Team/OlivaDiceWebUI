@@ -122,7 +122,10 @@ class WebUITest(unittest.TestCase):
         self.assertTrue(mine['modified'])
         self.assertIsNone(mine['default'])
         self.assertFalse(mine['field_metadata']['declared'])
-        self.assertEqual(mine['field_metadata']['capabilities'], [])
+        self.assertEqual(
+            mine['field_metadata']['capabilities'],
+            ['core_format', 'message_output', 'message_split'],
+        )
 
     def test_more_than_one_thousand_replies_are_available(self):
         values = {f'strCustom{index:04d}': f'回复 {index}' for index in range(1001)}

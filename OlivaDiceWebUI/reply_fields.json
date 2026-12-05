@@ -41,7 +41,7 @@
           },
           "tUserName": {
             "label": "用户名称",
-            "description": "当前上下文的用户名称；普通常是发送者。"
+            "description": "当前上下文的用户名称；通常是发送者。"
           }
         },
         "capabilities": [
@@ -515,7 +515,7 @@
       },
       "strCensorReplace": {
         "note": "在回复中用于替换敏感词的符号",
-        "description": "敏感词替换标记，使用 Core 格式化但没有真实姓名；替换时机不保证分条或媒体解析，仅提供文本语法。",
+        "description": "敏感词替换文本。",
         "fields": {},
         "capabilities": [
           "core_format"
@@ -599,7 +599,7 @@
       },
       "strHello": {
         "note": "入群后的打招呼消息（若留空则不发送消息）",
-        "description": "当前通知路径没有填充真实姓名，不提供人物卡名或用户名称字段。",
+        "description": "系统通知回复。",
         "fields": {},
         "capabilities": [
           "core_format",
@@ -716,7 +716,7 @@
       },
       "strBotAddFriendNotice": {
         "note": "好友添加时通知窗口的消息",
-        "description": "当前通知路径没有填充真实姓名，不提供人物卡名或用户名称字段。",
+        "description": "系统通知回复。",
         "fields": {
           "tComment": {
             "label": "申请备注",
@@ -739,7 +739,7 @@
       },
       "strBotAddGroupNotice": {
         "note": "群邀请时通知窗口的消息",
-        "description": "当前通知路径没有填充真实姓名，不提供人物卡名或用户名称字段。",
+        "description": "系统通知回复。",
         "fields": {
           "tGroupId": {
             "label": "群标识",
@@ -747,7 +747,7 @@
           },
           "tInvaterId": {
             "label": "邀请者标识",
-            "description": "邀请者用户标识；沿用 Core 的既有拼写"
+            "description": "邀请者用户标识"
           },
           "tResult": {
             "label": "结果说明",
@@ -762,7 +762,7 @@
       },
       "strBotAddGroupNoticeIgnoreResult": {
         "note": "群邀请时自动忽略的通知窗口消息片段",
-        "description": "当前通知路径没有填充真实姓名，不提供人物卡名或用户名称字段。",
+        "description": "系统通知回复。",
         "fields": {
           "tAcceptCommand": {
             "label": "接受请求命令",
@@ -781,7 +781,7 @@
         "fields": {
           "tInvateFlag": {
             "label": "邀请请求标识",
-            "description": "远程接受的群邀请请求标识；沿用 Core 的既有拼写"
+            "description": "远程接受的群邀请请求标识"
           },
           "tName": {
             "label": "人物卡名称",
@@ -800,7 +800,7 @@
       },
       "strAccept": {
         "note": "群邀请时自动接受的通知窗口消息片段；默认为：已接受",
-        "description": "当前通知路径没有填充真实姓名，不提供人物卡名或用户名称字段。",
+        "description": "系统通知回复。",
         "fields": {},
         "capabilities": [
           "core_format",
@@ -810,7 +810,7 @@
       },
       "strIgnore": {
         "note": "群邀请时自动忽略的通知窗口消息片段；默认为：已忽略",
-        "description": "当前通知路径没有填充真实姓名，不提供人物卡名或用户名称字段。",
+        "description": "系统通知回复。",
         "fields": {},
         "capabilities": [
           "core_format",
@@ -820,7 +820,7 @@
       },
       "strReject": {
         "note": "群邀请时自动驳回的通知窗口消息片段；默认为：已驳回",
-        "description": "源码保留的回复键，当前未确认实际消费路径；默认占位符不作为运行时支持证据，暂不提供字段或通用工具，仍可手工编辑。",
+        "description": "保留回复键，可手工编辑。",
         "fields": {},
         "capabilities": []
       },
@@ -1073,7 +1073,7 @@
       },
       "strHelpDoc": {
         "note": "【.help】指令；的回复格式",
-        "description": "帮助回复只有事件上下文中的用户名称；独立调用时可能只有默认名称，不提供人物卡名称。",
+        "description": "帮助文档查询回复。",
         "fields": {
           "tHelpDocResult": {
             "label": "帮助内容",
@@ -1081,7 +1081,7 @@
           },
           "tUserName": {
             "label": "用户名称",
-            "description": "查询帮助的发送者昵称；无 plugin_event 调用时仅有默认值"
+            "description": "查询帮助的发送者昵称"
           }
         },
         "capabilities": [
@@ -1092,7 +1092,7 @@
       },
       "strHelpDocRecommend": {
         "note": "【.help】指令；未找到条目并触发模糊搜索时的回复格式",
-        "description": "帮助回复只有事件上下文中的用户名称；独立调用时可能只有默认名称，不提供人物卡名称。",
+        "description": "帮助文档查询回复。",
         "fields": {
           "tHelpDocResult": {
             "label": "帮助内容",
@@ -1100,7 +1100,7 @@
           },
           "tUserName": {
             "label": "用户名称",
-            "description": "查询帮助的发送者昵称；无 plugin_event 调用时仅有默认值"
+            "description": "查询帮助的发送者昵称"
           }
         },
         "capabilities": [
@@ -1111,11 +1111,11 @@
       },
       "strHelpDocNotFound": {
         "note": "【.help】指令；未找到条目时的回复内容",
-        "description": "帮助回复只有事件上下文中的用户名称；独立调用时可能只有默认名称，不提供人物卡名称。",
+        "description": "帮助文档查询回复。",
         "fields": {
           "tUserName": {
             "label": "用户名称",
-            "description": "查询帮助的发送者昵称；无 plugin_event 调用时仅有默认值"
+            "description": "查询帮助的发送者昵称"
           }
         },
         "capabilities": [
@@ -1241,7 +1241,7 @@
       },
       "strDrawDeck": {
         "note": "【.draw】指令；牌堆抽取的回复词",
-        "description": "抽牌指令传入有效消息上下文时姓名可用；独立调用可能只有默认名称。",
+        "description": "抽牌指令回复。",
         "fields": {
           "tDrawDeckResult": {
             "label": "抽牌结果",
@@ -1249,11 +1249,11 @@
           },
           "tUserName": {
             "label": "用户名称",
-            "description": "当前上下文的用户名称；通常是发送者。；仅传入有效消息上下文时有真实名称，独立调用可能仅有默认值"
+            "description": "当前上下文的用户名称；通常是发送者。"
           },
           "tName": {
             "label": "人物卡名称",
-            "description": "人物卡名称；若无人物卡，则为用户名称；仅传入有效消息上下文时有真实名称，独立调用可能仅有默认值"
+            "description": "人物卡名称；若无人物卡，则为用户名称"
           }
         },
         "capabilities": [
@@ -1283,7 +1283,7 @@
       },
       "strDrawDeckRecommend": {
         "note": "【.draw/.drawh】指令；牌堆抽取的回复词（结果）",
-        "description": "抽牌指令传入有效消息上下文时姓名可用；独立调用可能只有默认名称。",
+        "description": "抽牌指令回复。",
         "fields": {
           "tDrawDeckResult": {
             "label": "抽牌结果",
@@ -1291,11 +1291,11 @@
           },
           "tUserName": {
             "label": "用户名称",
-            "description": "当前上下文的用户名称；通常是发送者。；仅传入有效消息上下文时有真实名称，独立调用可能仅有默认值"
+            "description": "当前上下文的用户名称；通常是发送者。"
           },
           "tName": {
             "label": "人物卡名称",
-            "description": "人物卡名称；若无人物卡，则为用户名称；仅传入有效消息上下文时有真实名称，独立调用可能仅有默认值"
+            "description": "人物卡名称；若无人物卡，则为用户名称"
           }
         },
         "capabilities": [
@@ -1306,15 +1306,15 @@
       },
       "strDrawDeckNotFound": {
         "note": "【.draw/.drawh】指令；牌堆抽取的回复词（结果）",
-        "description": "抽牌指令传入有效消息上下文时姓名可用；独立调用可能只有默认名称。",
+        "description": "抽牌指令回复。",
         "fields": {
           "tName": {
             "label": "人物卡名称",
-            "description": "人物卡名称；若无人物卡，则为用户名称；仅传入有效消息上下文时有真实名称，独立调用可能仅有默认值"
+            "description": "人物卡名称；若无人物卡，则为用户名称"
           },
           "tUserName": {
             "label": "用户名称",
-            "description": "当前上下文的用户名称；通常是发送者。；仅传入有效消息上下文时有真实名称，独立调用可能仅有默认值"
+            "description": "当前上下文的用户名称；通常是发送者。"
           }
         },
         "capabilities": [
@@ -2154,7 +2154,7 @@
           },
           "tName": {
             "label": "目标人物卡名称",
-            "description": "被代操作人物卡的角色名称，不是命令发送者昵称"
+            "description": "被代操作人物卡的角色名称"
           },
           "tUserName": {
             "label": "用户名称",
@@ -2177,7 +2177,7 @@
           },
           "tName": {
             "label": "目标人物卡名称",
-            "description": "被代操作人物卡的角色名称，不是命令发送者昵称"
+            "description": "被代操作人物卡的角色名称"
           },
           "tUserName": {
             "label": "用户名称",
@@ -2363,7 +2363,7 @@
       },
       "strPcSetMapValueError": {
         "note": "映射表达式不是合法的表达式",
-        "description": "源码保留的回复键，当前未确认实际消费路径；默认占位符不作为运行时支持证据，暂不提供字段或通用工具，仍可手工编辑。",
+        "description": "保留回复键，可手工编辑。",
         "fields": {},
         "capabilities": []
       },
@@ -2681,7 +2681,7 @@
           },
           "tName": {
             "label": "目标人物卡名称",
-            "description": "被代操作人物卡的角色名称，不是命令发送者昵称"
+            "description": "被代操作人物卡的角色名称"
           },
           "tSkillUpdate": {
             "label": "技能更新细节",
@@ -2735,7 +2735,7 @@
           },
           "tName": {
             "label": "目标人物卡名称",
-            "description": "被代操作人物卡的角色名称，不是命令发送者昵称"
+            "description": "被代操作人物卡的角色名称"
           },
           "tUserName01": {
             "label": "目标用户名称",
@@ -2785,7 +2785,7 @@
           },
           "tSkillName": {
             "label": "技能名称",
-            "description": "当前技能名；批量删除等词条中也可表示条目列表"
+            "description": "当前技能名，批量操作时为条目列表"
           },
           "tSkillValue": {
             "label": "技能数值",
@@ -2808,11 +2808,11 @@
         "fields": {
           "tName": {
             "label": "目标人物卡名称",
-            "description": "被代操作人物卡的角色名称，不是命令发送者昵称"
+            "description": "被代操作人物卡的角色名称"
           },
           "tSkillName": {
             "label": "技能名称",
-            "description": "当前技能名；批量删除等词条中也可表示条目列表"
+            "description": "当前技能名，批量操作时为条目列表"
           },
           "tSkillValue": {
             "label": "技能数值",
@@ -2843,7 +2843,7 @@
           },
           "tSkillValue": {
             "label": "技能数值",
-            "description": "多技能查询的结果文本，不是单个技能数值"
+            "description": "多技能查询的结果文本"
           },
           "tUserName": {
             "label": "用户名称",
@@ -2862,7 +2862,7 @@
         "fields": {
           "tSkillValue": {
             "label": "技能数值",
-            "description": "多技能查询的结果文本，不是单个技能数值"
+            "description": "多技能查询的结果文本"
           },
           "tUserName": {
             "label": "用户名称",
@@ -2874,7 +2874,7 @@
           },
           "tName": {
             "label": "目标人物卡名称",
-            "description": "被代操作人物卡的角色名称，不是命令发送者昵称"
+            "description": "被代操作人物卡的角色名称"
           }
         },
         "capabilities": [
@@ -2920,7 +2920,7 @@
           },
           "tName": {
             "label": "目标人物卡名称",
-            "description": "被代操作人物卡的角色名称，不是命令发送者昵称"
+            "description": "被代操作人物卡的角色名称"
           },
           "tPcShow": {
             "label": "人物卡属性",
@@ -2966,7 +2966,7 @@
         "fields": {
           "tName": {
             "label": "目标人物卡名称",
-            "description": "被代操作人物卡的角色名称，不是命令发送者昵称"
+            "description": "被代操作人物卡的角色名称"
           },
           "tUserName": {
             "label": "用户名称",
@@ -3398,7 +3398,7 @@
           },
           "tName": {
             "label": "目标人物卡名称",
-            "description": "被代操作人物卡的角色名称，不是命令发送者昵称"
+            "description": "被代操作人物卡的角色名称"
           },
           "tUserName": {
             "label": "用户名称",
@@ -4140,7 +4140,7 @@
         "fields": {
           "tPortCode": {
             "label": "引继码",
-            "description": "运行时生成的引继码；元数据不保存实际值"
+            "description": "账号引继码"
           },
           "tPortTTL": {
             "label": "引继码有效期",
@@ -4167,7 +4167,7 @@
         "fields": {
           "tPortCode": {
             "label": "引继码",
-            "description": "运行时生成的引继码；元数据不保存实际值"
+            "description": "账号引继码"
           },
           "tPortTTL": {
             "label": "引继码有效期",
@@ -4202,7 +4202,7 @@
           },
           "tPortCode": {
             "label": "引继码",
-            "description": "运行时生成的引继码；元数据不保存实际值"
+            "description": "账号引继码"
           },
           "tPortLen": {
             "label": "引继码长度",
@@ -4372,7 +4372,7 @@
         "fields": {
           "tPortCode": {
             "label": "引继码",
-            "description": "运行时生成的引继码；元数据不保存实际值"
+            "description": "账号引继码"
           },
           "tName": {
             "label": "人物卡名称",
@@ -4472,7 +4472,7 @@
         "fields": {
           "tPcName": {
             "label": "人物卡名称",
-            "description": "当前人物卡名称；成员模板中无角色名时可能使用用户名"
+            "description": "当前人物卡名称，无角色名时取用户名"
           },
           "tName": {
             "label": "人物卡名称",
@@ -4831,7 +4831,7 @@
         "fields": {
           "tName": {
             "label": "目标人物卡名称",
-            "description": "被代操作人物卡的角色名称，不是命令发送者昵称"
+            "description": "被代操作人物卡的角色名称"
           },
           "tUserName": {
             "label": "用户名称",
@@ -4858,7 +4858,7 @@
           },
           "tSkillCheckReasult": {
             "label": "检定结果",
-            "description": "当前检定等级或成功失败文本；Reasult 是既有拼写，不能改为 Result"
+            "description": "当前检定等级或成功失败文本"
           },
           "tSkillValue": {
             "label": "技能数值",
@@ -4893,7 +4893,7 @@
           },
           "tSkillCheckReasult": {
             "label": "检定结果",
-            "description": "当前检定等级或成功失败文本；Reasult 是既有拼写，不能改为 Result"
+            "description": "当前检定等级或成功失败文本"
           },
           "tSkillValue": {
             "label": "技能数值",
@@ -4928,7 +4928,7 @@
           },
           "tSkillCheckReasult": {
             "label": "检定结果",
-            "description": "当前检定等级或成功失败文本；Reasult 是既有拼写，不能改为 Result"
+            "description": "当前检定等级或成功失败文本"
           },
           "tSkillValue": {
             "label": "技能数值",
@@ -4967,7 +4967,7 @@
           },
           "tSkillCheckReasult": {
             "label": "检定结果",
-            "description": "当前检定等级或成功失败文本；Reasult 是既有拼写，不能改为 Result"
+            "description": "当前检定等级或成功失败文本"
           },
           "tSkillValue": {
             "label": "技能数值",
@@ -5048,11 +5048,11 @@
           },
           "tSkillCheckReasult": {
             "label": "检定结果",
-            "description": "当前检定等级或成功失败文本；Reasult 是既有拼写，不能改为 Result"
+            "description": "当前检定等级或成功失败文本"
           },
           "tSkillName": {
             "label": "技能名称",
-            "description": "当前技能名；批量删除等词条中也可表示条目列表"
+            "description": "当前技能名，批量操作时为条目列表"
           },
           "tSkillValue": {
             "label": "技能数值",
@@ -5087,11 +5087,11 @@
           },
           "tSkillCheckReasult": {
             "label": "检定结果",
-            "description": "当前检定等级或成功失败文本；Reasult 是既有拼写，不能改为 Result"
+            "description": "当前检定等级或成功失败文本"
           },
           "tSkillName": {
             "label": "技能名称",
-            "description": "当前技能名；批量删除等词条中也可表示条目列表"
+            "description": "当前技能名，批量操作时为条目列表"
           },
           "tSkillValue": {
             "label": "技能数值",
@@ -5126,11 +5126,11 @@
           },
           "tSkillCheckReasult": {
             "label": "检定结果",
-            "description": "当前检定等级或成功失败文本；Reasult 是既有拼写，不能改为 Result"
+            "description": "当前检定等级或成功失败文本"
           },
           "tSkillName": {
             "label": "技能名称",
-            "description": "当前技能名；批量删除等词条中也可表示条目列表"
+            "description": "当前技能名，批量操作时为条目列表"
           },
           "tSkillValue": {
             "label": "技能数值",
@@ -5169,11 +5169,11 @@
           },
           "tSkillCheckReasult": {
             "label": "检定结果",
-            "description": "当前检定等级或成功失败文本；Reasult 是既有拼写，不能改为 Result"
+            "description": "当前检定等级或成功失败文本"
           },
           "tSkillName": {
             "label": "技能名称",
-            "description": "当前技能名；批量删除等词条中也可表示条目列表"
+            "description": "当前技能名，批量操作时为条目列表"
           },
           "tSkillValue": {
             "label": "技能数值",
@@ -5200,7 +5200,7 @@
           },
           "tSkillName": {
             "label": "技能名称",
-            "description": "当前技能名；批量删除等词条中也可表示条目列表"
+            "description": "当前技能名，批量操作时为条目列表"
           },
           "tSkillValue": {
             "label": "技能数值",
@@ -5231,7 +5231,7 @@
           },
           "tSkillName": {
             "label": "技能名称",
-            "description": "当前技能名；批量删除等词条中也可表示条目列表"
+            "description": "当前技能名，批量操作时为条目列表"
           },
           "tSkillValue": {
             "label": "技能数值",
@@ -5254,7 +5254,7 @@
         "fields": {
           "tName": {
             "label": "目标人物卡名称",
-            "description": "被代操作人物卡的角色名称，不是命令发送者昵称"
+            "description": "被代操作人物卡的角色名称"
           },
           "tRollResult": {
             "label": "掷骰结果",
@@ -5262,7 +5262,7 @@
           },
           "tSkillCheckReasult": {
             "label": "检定结果",
-            "description": "当前检定等级或成功失败文本；Reasult 是既有拼写，不能改为 Result"
+            "description": "当前检定等级或成功失败文本"
           },
           "tSkillValue": {
             "label": "技能数值",
@@ -5289,7 +5289,7 @@
         "fields": {
           "tName": {
             "label": "目标人物卡名称",
-            "description": "被代操作人物卡的角色名称，不是命令发送者昵称"
+            "description": "被代操作人物卡的角色名称"
           },
           "tRollReason": {
             "label": "掷骰理由",
@@ -5301,7 +5301,7 @@
           },
           "tSkillCheckReasult": {
             "label": "检定结果",
-            "description": "当前检定等级或成功失败文本；Reasult 是既有拼写，不能改为 Result"
+            "description": "当前检定等级或成功失败文本"
           },
           "tSkillValue": {
             "label": "技能数值",
@@ -5332,7 +5332,7 @@
           },
           "tName": {
             "label": "目标人物卡名称",
-            "description": "被代操作人物卡的角色名称，不是命令发送者昵称"
+            "description": "被代操作人物卡的角色名称"
           },
           "tRollResult": {
             "label": "掷骰结果",
@@ -5340,7 +5340,7 @@
           },
           "tSkillCheckReasult": {
             "label": "检定结果",
-            "description": "当前检定等级或成功失败文本；Reasult 是既有拼写，不能改为 Result"
+            "description": "当前检定等级或成功失败文本"
           },
           "tSkillValue": {
             "label": "技能数值",
@@ -5371,7 +5371,7 @@
           },
           "tName": {
             "label": "目标人物卡名称",
-            "description": "被代操作人物卡的角色名称，不是命令发送者昵称"
+            "description": "被代操作人物卡的角色名称"
           },
           "tRollReason": {
             "label": "掷骰理由",
@@ -5383,7 +5383,7 @@
           },
           "tSkillCheckReasult": {
             "label": "检定结果",
-            "description": "当前检定等级或成功失败文本；Reasult 是既有拼写，不能改为 Result"
+            "description": "当前检定等级或成功失败文本"
           },
           "tSkillValue": {
             "label": "技能数值",
@@ -5410,7 +5410,7 @@
         "fields": {
           "tName": {
             "label": "目标人物卡名称",
-            "description": "被代操作人物卡的角色名称，不是命令发送者昵称"
+            "description": "被代操作人物卡的角色名称"
           },
           "tSkillValue": {
             "label": "技能数值",
@@ -5437,7 +5437,7 @@
         "fields": {
           "tName": {
             "label": "目标人物卡名称",
-            "description": "被代操作人物卡的角色名称，不是命令发送者昵称"
+            "description": "被代操作人物卡的角色名称"
           },
           "tRollReason": {
             "label": "掷骰理由",
@@ -5468,7 +5468,7 @@
         "fields": {
           "tName": {
             "label": "目标人物卡名称",
-            "description": "被代操作人物卡的角色名称，不是命令发送者昵称"
+            "description": "被代操作人物卡的角色名称"
           },
           "tRollResult": {
             "label": "掷骰结果",
@@ -5476,11 +5476,11 @@
           },
           "tSkillCheckReasult": {
             "label": "检定结果",
-            "description": "当前检定等级或成功失败文本；Reasult 是既有拼写，不能改为 Result"
+            "description": "当前检定等级或成功失败文本"
           },
           "tSkillName": {
             "label": "技能名称",
-            "description": "当前技能名；批量删除等词条中也可表示条目列表"
+            "description": "当前技能名，批量操作时为条目列表"
           },
           "tSkillValue": {
             "label": "技能数值",
@@ -5507,7 +5507,7 @@
         "fields": {
           "tName": {
             "label": "目标人物卡名称",
-            "description": "被代操作人物卡的角色名称，不是命令发送者昵称"
+            "description": "被代操作人物卡的角色名称"
           },
           "tRollReason": {
             "label": "掷骰理由",
@@ -5519,11 +5519,11 @@
           },
           "tSkillCheckReasult": {
             "label": "检定结果",
-            "description": "当前检定等级或成功失败文本；Reasult 是既有拼写，不能改为 Result"
+            "description": "当前检定等级或成功失败文本"
           },
           "tSkillName": {
             "label": "技能名称",
-            "description": "当前技能名；批量删除等词条中也可表示条目列表"
+            "description": "当前技能名，批量操作时为条目列表"
           },
           "tSkillValue": {
             "label": "技能数值",
@@ -5554,7 +5554,7 @@
           },
           "tName": {
             "label": "目标人物卡名称",
-            "description": "被代操作人物卡的角色名称，不是命令发送者昵称"
+            "description": "被代操作人物卡的角色名称"
           },
           "tRollResult": {
             "label": "掷骰结果",
@@ -5562,11 +5562,11 @@
           },
           "tSkillCheckReasult": {
             "label": "检定结果",
-            "description": "当前检定等级或成功失败文本；Reasult 是既有拼写，不能改为 Result"
+            "description": "当前检定等级或成功失败文本"
           },
           "tSkillName": {
             "label": "技能名称",
-            "description": "当前技能名；批量删除等词条中也可表示条目列表"
+            "description": "当前技能名，批量操作时为条目列表"
           },
           "tSkillValue": {
             "label": "技能数值",
@@ -5597,7 +5597,7 @@
           },
           "tName": {
             "label": "目标人物卡名称",
-            "description": "被代操作人物卡的角色名称，不是命令发送者昵称"
+            "description": "被代操作人物卡的角色名称"
           },
           "tRollReason": {
             "label": "掷骰理由",
@@ -5609,11 +5609,11 @@
           },
           "tSkillCheckReasult": {
             "label": "检定结果",
-            "description": "当前检定等级或成功失败文本；Reasult 是既有拼写，不能改为 Result"
+            "description": "当前检定等级或成功失败文本"
           },
           "tSkillName": {
             "label": "技能名称",
-            "description": "当前技能名；批量删除等词条中也可表示条目列表"
+            "description": "当前技能名，批量操作时为条目列表"
           },
           "tSkillValue": {
             "label": "技能数值",
@@ -5640,11 +5640,11 @@
         "fields": {
           "tName": {
             "label": "目标人物卡名称",
-            "description": "被代操作人物卡的角色名称，不是命令发送者昵称"
+            "description": "被代操作人物卡的角色名称"
           },
           "tSkillName": {
             "label": "技能名称",
-            "description": "当前技能名；批量删除等词条中也可表示条目列表"
+            "description": "当前技能名，批量操作时为条目列表"
           },
           "tSkillValue": {
             "label": "技能数值",
@@ -5671,7 +5671,7 @@
         "fields": {
           "tName": {
             "label": "目标人物卡名称",
-            "description": "被代操作人物卡的角色名称，不是命令发送者昵称"
+            "description": "被代操作人物卡的角色名称"
           },
           "tRollReason": {
             "label": "掷骰理由",
@@ -5679,7 +5679,7 @@
           },
           "tSkillName": {
             "label": "技能名称",
-            "description": "当前技能名；批量删除等词条中也可表示条目列表"
+            "description": "当前技能名，批量操作时为条目列表"
           },
           "tSkillValue": {
             "label": "技能数值",
@@ -5714,11 +5714,11 @@
           },
           "tSkillCheckReasult": {
             "label": "检定结果",
-            "description": "当前检定等级或成功失败文本；Reasult 是既有拼写，不能改为 Result"
+            "description": "当前检定等级或成功失败文本"
           },
           "tSkillName": {
             "label": "技能名称",
-            "description": "当前技能名；批量删除等词条中也可表示条目列表"
+            "description": "当前技能名，批量操作时为条目列表"
           },
           "tSkillValue": {
             "label": "技能数值",
@@ -5911,7 +5911,7 @@
           },
           "tPcName": {
             "label": "人物卡名称",
-            "description": "当前人物卡名称；成员模板中无角色名时可能使用用户名"
+            "description": "当前人物卡名称，无角色名时取用户名"
           },
           "tSuccessRate": {
             "label": "成功率",
@@ -5981,7 +5981,7 @@
           },
           "tSkillCheckReasult": {
             "label": "检定结果",
-            "description": "当前检定等级或成功失败文本；Reasult 是既有拼写，不能改为 Result"
+            "description": "当前检定等级或成功失败文本"
           },
           "tSkillValue": {
             "label": "技能数值",
@@ -6024,7 +6024,7 @@
           },
           "tSkillCheckReasult": {
             "label": "检定结果",
-            "description": "当前检定等级或成功失败文本；Reasult 是既有拼写，不能改为 Result"
+            "description": "当前检定等级或成功失败文本"
           },
           "tSkillValue": {
             "label": "技能数值",
@@ -6063,7 +6063,7 @@
           },
           "tSkillCheckReasult": {
             "label": "检定结果",
-            "description": "当前检定等级或成功失败文本；Reasult 是既有拼写，不能改为 Result"
+            "description": "当前检定等级或成功失败文本"
           },
           "tSkillValue": {
             "label": "技能数值",
@@ -6086,7 +6086,7 @@
         "fields": {
           "tName": {
             "label": "目标人物卡名称",
-            "description": "被代操作人物卡的角色名称，不是命令发送者昵称"
+            "description": "被代操作人物卡的角色名称"
           },
           "tRollResult": {
             "label": "掷骰结果",
@@ -6098,7 +6098,7 @@
           },
           "tSkillCheckReasult": {
             "label": "检定结果",
-            "description": "当前检定等级或成功失败文本；Reasult 是既有拼写，不能改为 Result"
+            "description": "当前检定等级或成功失败文本"
           },
           "tSkillValue": {
             "label": "技能数值",
@@ -6129,7 +6129,7 @@
         "fields": {
           "tName": {
             "label": "目标人物卡名称",
-            "description": "被代操作人物卡的角色名称，不是命令发送者昵称"
+            "description": "被代操作人物卡的角色名称"
           },
           "tRollResult": {
             "label": "掷骰结果",
@@ -6145,7 +6145,7 @@
           },
           "tSkillCheckReasult": {
             "label": "检定结果",
-            "description": "当前检定等级或成功失败文本；Reasult 是既有拼写，不能改为 Result"
+            "description": "当前检定等级或成功失败文本"
           },
           "tSkillValue": {
             "label": "技能数值",
@@ -6176,7 +6176,7 @@
         "fields": {
           "tName": {
             "label": "目标人物卡名称",
-            "description": "被代操作人物卡的角色名称，不是命令发送者昵称"
+            "description": "被代操作人物卡的角色名称"
           },
           "tRollResult": {
             "label": "掷骰结果",
@@ -6188,7 +6188,7 @@
           },
           "tSkillCheckReasult": {
             "label": "检定结果",
-            "description": "当前检定等级或成功失败文本；Reasult 是既有拼写，不能改为 Result"
+            "description": "当前检定等级或成功失败文本"
           },
           "tSkillValue": {
             "label": "技能数值",
@@ -6333,7 +6333,7 @@
         "fields": {
           "tPcName": {
             "label": "人物卡名称",
-            "description": "当前人物卡名称；成员模板中无角色名时可能使用用户名"
+            "description": "当前人物卡名称，无角色名时取用户名"
           },
           "tName": {
             "label": "人物卡名称",
@@ -6375,7 +6375,7 @@
         "fields": {
           "tPcName": {
             "label": "人物卡名称",
-            "description": "当前人物卡名称；成员模板中无角色名时可能使用用户名"
+            "description": "当前人物卡名称，无角色名时取用户名"
           },
           "tName": {
             "label": "人物卡名称",
@@ -6398,7 +6398,7 @@
         "fields": {
           "tPcName": {
             "label": "人物卡名称",
-            "description": "当前人物卡名称；成员模板中无角色名时可能使用用户名"
+            "description": "当前人物卡名称，无角色名时取用户名"
           },
           "tName": {
             "label": "人物卡名称",
@@ -6474,7 +6474,7 @@
       },
       "strMHEffect": {
         "note": "【.sc/.teamsc】神话淬炼；理智损失减半提示",
-        "description": "Core 格式化子片段，仅支持本条局部字段；随机选择作用于片段本身，随后拼入外层消息。",
+        "description": "拼接到外层消息的子片段。",
         "fields": {
           "tActualLoss": {
             "label": "实际理智损失",
@@ -6501,7 +6501,7 @@
           },
           "tName": {
             "label": "目标人物卡名称",
-            "description": "被代操作人物卡的角色名称，不是命令发送者昵称"
+            "description": "被代操作人物卡的角色名称"
           }
         },
         "capabilities": [
@@ -6512,13 +6512,13 @@
       },
       "strIntPositiveInfinite": {
         "note": "正无穷大",
-        "description": "理智损失最大值的说明片段，按普通文本拼入外层回复；不独立解析变量、通用语法或提供图片。",
+        "description": "理智损失上限的说明片段。",
         "fields": {},
         "capabilities": []
       },
       "strIntNegativeInfinite": {
         "note": "负无穷大",
-        "description": "源码保留的回复键，当前未确认实际消费路径；默认占位符不作为运行时支持证据，暂不提供字段或通用工具，仍可手工编辑。",
+        "description": "保留回复键，可手工编辑。",
         "fields": {},
         "capabilities": []
       },
@@ -6909,15 +6909,15 @@
           },
           "tSkillCheckReasult": {
             "label": "检定结果",
-            "description": "当前检定等级或成功失败文本；Reasult 是既有拼写，不能改为 Result"
+            "description": "当前检定等级或成功失败文本"
           },
           "tSkillCheckReasult01": {
             "label": "后者检定结果",
-            "description": "第二个对象的检定结果；保留既有拼写"
+            "description": "第二个对象的检定结果"
           },
           "tSkillName": {
             "label": "技能名称",
-            "description": "当前技能名；批量删除等词条中也可表示条目列表"
+            "description": "当前技能名，批量操作时为条目列表"
           },
           "tSkillName01": {
             "label": "后者技能名",
@@ -7085,13 +7085,13 @@
       },
       "strObUserObList": {
         "note": "当前无用",
-        "description": "源码保留的回复键，当前未确认实际消费路径；默认占位符不作为运行时支持证据，暂不提供字段或通用工具，仍可手工编辑。",
+        "description": "保留回复键，可手工编辑。",
         "fields": {},
         "capabilities": []
       },
       "strObUserObListNone": {
         "note": "当前无用",
-        "description": "源码保留的回复键，当前未确认实际消费路径；默认占位符不作为运行时支持证据，暂不提供字段或通用工具，仍可手工编辑。",
+        "description": "保留回复键，可手工编辑。",
         "fields": {},
         "capabilities": []
       },
@@ -7439,7 +7439,7 @@
         "fields": {
           "tSkillName": {
             "label": "技能名称",
-            "description": "当前技能名；批量删除等词条中也可表示条目列表"
+            "description": "当前技能名，批量操作时为条目列表"
           },
           "tSortResult": {
             "label": "小队排序结果",
@@ -7593,7 +7593,7 @@
           },
           "tSkillName": {
             "label": "技能名称",
-            "description": "当前技能名；批量删除等词条中也可表示条目列表"
+            "description": "当前技能名，批量操作时为条目列表"
           },
           "tTeamName": {
             "label": "小队名称",
@@ -7628,7 +7628,7 @@
           },
           "tSkillName": {
             "label": "技能名称",
-            "description": "当前技能名；批量删除等词条中也可表示条目列表"
+            "description": "当前技能名，批量操作时为条目列表"
           },
           "tTeamName": {
             "label": "小队名称",
@@ -7885,15 +7885,15 @@
       },
       "strTeamMemberFormat": {
         "note": "【.team】指令；基本成员显示格式；用于控制小队成员的基础显示样式",
-        "description": "Core 格式化子片段，仅支持本条局部字段；随机选择作用于片段本身，随后拼入外层消息。",
+        "description": "拼接到外层消息的子片段。",
         "fields": {
           "tPcName": {
             "label": "人物卡名称",
-            "description": "当前人物卡名称；成员模板中无角色名时可能使用用户名"
+            "description": "当前人物卡名称，无角色名时取用户名"
           },
           "tUserName": {
             "label": "成员用户名称",
-            "description": "当前被格式化的小队成员昵称，不是执行命令的人"
+            "description": "当前小队成员的昵称"
           }
         },
         "capabilities": [
@@ -7904,7 +7904,7 @@
       },
       "strTeamMemberFormatWithIndex": {
         "note": "【.team show】指令；带序号的成员显示格式；用于控制带序号的小队成员显示样式",
-        "description": "Core 格式化子片段，仅支持本条局部字段；随机选择作用于片段本身，随后拼入外层消息。",
+        "description": "拼接到外层消息的子片段。",
         "fields": {
           "tIndex": {
             "label": "成员序号",
@@ -7912,11 +7912,11 @@
           },
           "tPcName": {
             "label": "人物卡名称",
-            "description": "当前人物卡名称；成员模板中无角色名时可能使用用户名"
+            "description": "当前人物卡名称，无角色名时取用户名"
           },
           "tUserName": {
             "label": "成员用户名称",
-            "description": "当前被格式化的小队成员昵称，不是执行命令的人"
+            "description": "当前小队成员的昵称"
           }
         },
         "capabilities": [
@@ -7927,7 +7927,7 @@
       },
       "strTeamSortMemberFormat": {
         "note": "【.team sort】指令；排序结果成员格式；用于控制按技能排序时成员的显示格式",
-        "description": "Core 格式化子片段，仅支持本条局部字段；随机选择作用于片段本身，随后拼入外层消息。",
+        "description": "拼接到外层消息的子片段。",
         "fields": {
           "tIndex": {
             "label": "成员序号",
@@ -7935,11 +7935,11 @@
           },
           "tPcName": {
             "label": "人物卡名称",
-            "description": "当前人物卡名称；成员模板中无角色名时可能使用用户名"
+            "description": "当前人物卡名称，无角色名时取用户名"
           },
           "tSkillName": {
             "label": "技能名称",
-            "description": "当前技能名；批量删除等词条中也可表示条目列表"
+            "description": "当前技能名，批量操作时为条目列表"
           },
           "tSkillValue": {
             "label": "技能数值",
@@ -7947,7 +7947,7 @@
           },
           "tUserName": {
             "label": "成员用户名称",
-            "description": "当前被格式化的小队成员昵称，不是执行命令的人"
+            "description": "当前小队成员的昵称"
           }
         },
         "capabilities": [
@@ -7958,7 +7958,7 @@
       },
       "strTeamCheckMemberFormat": {
         "note": "【.team ra】指令；技能检定成员格式；用于控制技能检定时成员结果的显示格式",
-        "description": "Core 格式化子片段，仅支持本条局部字段；随机选择作用于片段本身，随后拼入外层消息。",
+        "description": "拼接到外层消息的子片段。",
         "fields": {
           "tDiceDetail": {
             "label": "检定骰点细节",
@@ -7974,7 +7974,7 @@
           },
           "tSkillName": {
             "label": "技能名称",
-            "description": "当前技能名；批量删除等词条中也可表示条目列表"
+            "description": "当前技能名，批量操作时为条目列表"
           },
           "tSkillValue": {
             "label": "技能数值",
@@ -7989,7 +7989,7 @@
       },
       "strTeamCheckMemberFormatNoSkill": {
         "note": "【.team ra】指令；无技能名的检定格式；用于控制无具体技能名时的检定结果显示格式",
-        "description": "Core 格式化子片段，仅支持本条局部字段；随机选择作用于片段本身，随后拼入外层消息。",
+        "description": "拼接到外层消息的子片段。",
         "fields": {
           "tDiceDetail": {
             "label": "检定骰点细节",
@@ -8016,7 +8016,7 @@
       },
       "strTeamSCMemberFormat": {
         "note": "【.team sc】指令；理智检定成员格式；用于控制理智检定时成员结果的显示格式",
-        "description": "Core 格式化子片段，仅支持本条局部字段；随机选择作用于片段本身，随后拼入外层消息。",
+        "description": "拼接到外层消息的子片段。",
         "fields": {
           "tCurrentSan": {
             "label": "原理智值",
@@ -8051,15 +8051,15 @@
       },
       "strTeamSkillUpdateMemberFormat": {
         "note": "【.team st】指令；技能更新成员开头格式；用于控制技能更新时成员信息的开头显示格式",
-        "description": "Core 格式化子片段，仅支持本条局部字段；随机选择作用于片段本身，随后拼入外层消息。",
+        "description": "拼接到外层消息的子片段。",
         "fields": {
           "tPcName": {
             "label": "人物卡名称",
-            "description": "当前人物卡名称；成员模板中无角色名时可能使用用户名"
+            "description": "当前人物卡名称，无角色名时取用户名"
           },
           "tUserName": {
             "label": "成员用户名称",
-            "description": "当前被格式化的小队成员昵称，不是执行命令的人"
+            "description": "当前小队成员的昵称"
           }
         },
         "capabilities": [
@@ -8070,7 +8070,7 @@
       },
       "strTeamSkillUpdateResultFormat": {
         "note": "【.team st】指令；技能更新结果格式；用于控制技能更新结果的具体显示格式",
-        "description": "Core 格式化子片段，仅支持本条局部字段；随机选择作用于片段本身，随后拼入外层消息。",
+        "description": "拼接到外层消息的子片段。",
         "fields": {
           "tDetail": {
             "label": "技能更新细节",
@@ -8078,7 +8078,7 @@
           },
           "tSkillName": {
             "label": "技能名称",
-            "description": "当前技能名；批量删除等词条中也可表示条目列表"
+            "description": "当前技能名，批量操作时为条目列表"
           },
           "tOldValue": {
             "label": "原技能值",
@@ -8097,11 +8097,11 @@
       },
       "strTeamRollMemberFormat": {
         "note": "【.team r】指令；掷骰成员格式；用于控制小队掷骰时成员结果的显示格式",
-        "description": "Core 格式化子片段，仅支持本条局部字段；随机选择作用于片段本身，随后拼入外层消息。",
+        "description": "拼接到外层消息的子片段。",
         "fields": {
           "tPcName": {
             "label": "人物卡名称",
-            "description": "当前人物卡名称；成员模板中无角色名时可能使用用户名"
+            "description": "当前人物卡名称，无角色名时取用户名"
           },
           "tRollResult": {
             "label": "掷骰结果",
@@ -8109,11 +8109,11 @@
           },
           "tUserName": {
             "label": "成员用户名称",
-            "description": "当前被格式化的小队成员昵称，不是执行命令的人"
+            "description": "当前小队成员的昵称"
           },
           "tRollDetail": {
             "label": "掷骰表达式部分",
-            "description": "小队成员掷骰结果中等号前的表达式部分，无等号时为完整结果"
+            "description": "小队成员的掷骰表达式文本"
           }
         },
         "capabilities": [
@@ -8134,7 +8134,7 @@
           },
           "tUserName": {
             "label": "用户名称",
-            "description": "触发消息或戳一戳的用户昵称；戳一戳可回退到用户 ID"
+            "description": "触发消息或戳一戳的用户昵称"
           }
         },
         "capabilities": [
@@ -8153,7 +8153,7 @@
           },
           "tUserName": {
             "label": "用户名称",
-            "description": "触发消息或戳一戳的用户昵称；戳一戳可回退到用户 ID"
+            "description": "触发消息或戳一戳的用户昵称"
           }
         },
         "capabilities": [
@@ -8172,7 +8172,7 @@
           },
           "tUserName": {
             "label": "用户名称",
-            "description": "触发消息或戳一戳的用户昵称；戳一戳可回退到用户 ID"
+            "description": "触发消息或戳一戳的用户昵称"
           }
         },
         "capabilities": [
@@ -8187,7 +8187,7 @@
         "fields": {
           "tUserName": {
             "label": "用户名称",
-            "description": "触发消息或戳一戳的用户昵称；戳一戳可回退到用户 ID"
+            "description": "触发消息或戳一戳的用户昵称"
           }
         },
         "capabilities": [
@@ -8235,13 +8235,13 @@
       },
       "strMasterOopmDownload": {
         "note": "【.oopm】指令；模块已下载成功",
-        "description": "源码保留的回复键，当前未确认实际消费路径；默认占位符不作为运行时支持证据，暂不提供字段或通用工具，仍可手工编辑。",
+        "description": "保留回复键，可手工编辑。",
         "fields": {},
         "capabilities": []
       },
       "strMasterOopmCopy": {
         "note": "【.oopm】指令；模块已安装成功",
-        "description": "源码保留的回复键，当前未确认实际消费路径；默认占位符不作为运行时支持证据，暂不提供字段或通用工具，仍可手工编辑。",
+        "description": "保留回复键，可手工编辑。",
         "fields": {},
         "capabilities": []
       },
@@ -8282,13 +8282,13 @@
       },
       "strMasterOopmUpdateNotSkipSrc": {
         "note": "【.oopm update】指令；模块为手动部署模式，已跳过",
-        "description": "源码保留的回复键，当前未确认实际消费路径；默认占位符不作为运行时支持证据，暂不提供字段或通用工具，仍可手工编辑。",
+        "description": "保留回复键，可手工编辑。",
         "fields": {},
         "capabilities": []
       },
       "strMasterOopmUpdateNotSkipDev": {
         "note": "【.oopm update】指令；模块为开发模式，已跳过",
-        "description": "源码保留的回复键，当前未确认实际消费路径；默认占位符不作为运行时支持证据，暂不提供字段或通用工具，仍可手工编辑。",
+        "description": "保留回复键，可手工编辑。",
         "fields": {},
         "capabilities": []
       },
@@ -8354,7 +8354,7 @@
       },
       "strMasterOopmCopyFailed": {
         "note": "【.oopm】指令；模块安装失败",
-        "description": "源码保留的回复键，当前未确认实际消费路径；默认占位符不作为运行时支持证据，暂不提供字段或通用工具，仍可手工编辑。",
+        "description": "保留回复键，可手工编辑。",
         "fields": {},
         "capabilities": []
       },
@@ -8511,7 +8511,7 @@
       },
       "strMasterTrustSet": {
         "note": "【.trust】指令；设置信任相关设置",
-        "description": "支持本条明确列出的字段。 此处名称是管理操作的目标，不是人物卡名称。",
+        "description": "支持本条明确列出的字段，名称指操作目标。",
         "fields": {
           "tId": {
             "label": "目标标识",
@@ -8523,7 +8523,7 @@
           },
           "tName": {
             "label": "信任目标名称",
-            "description": "信任设置的目标用户名称，或群、频道等目标类型名称"
+            "description": "信任设置的目标用户或目标类型名"
           },
           "tResult": {
             "label": "结果说明",
@@ -8538,7 +8538,7 @@
       },
       "strMasterTrustGet": {
         "note": "【.trust】指令；查看信任相关设置",
-        "description": "支持本条明确列出的字段。 此处名称是管理操作的目标，不是人物卡名称。",
+        "description": "支持本条明确列出的字段，名称指操作目标。",
         "fields": {
           "tId": {
             "label": "目标标识",
@@ -8550,7 +8550,7 @@
           },
           "tName": {
             "label": "信任目标名称",
-            "description": "信任设置的目标用户名称，或群、频道等目标类型名称"
+            "description": "信任设置的目标用户或目标类型名"
           },
           "tResult": {
             "label": "结果说明",
@@ -8670,7 +8670,7 @@
       },
       "strMasterGroupClearUnit": {
         "note": "【.group clear】指令；每条群记录的格式",
-        "description": "使用 Python .format，仅支持明确列出的字段；不执行 Core 随机、转义等语法。其他字面花括号须写成 {{ 和 }}，直接插入 {SPLIT} 会先被当作格式字段，因此不提供分条按钮。图片发送仍取决于平台与适配器。",
+        "description": "普通花括号请写成 {{ 和 }}。",
         "fields": {
           "tId": {
             "label": "目标标识",
@@ -9978,7 +9978,7 @@
       },
       "strLoggerStatPcCardFormat": {
         "note": "【.log stat】指令；人物卡块格式",
-        "description": "统计子模板，仅替换本条列出的字段，不独立执行 Core 随机、转义等语法；最终作为统计消息的一部分发送。",
+        "description": "统计消息的子模板。",
         "fields": {
           "tFailList": {
             "label": "失败统计文本",
@@ -9986,7 +9986,7 @@
           },
           "tPcName": {
             "label": "人物卡名称",
-            "description": "当前人物卡名称；成员模板中无角色名时可能使用用户名"
+            "description": "当前人物卡名称，无角色名时取用户名"
           },
           "tSuccessList": {
             "label": "成功统计文本",
@@ -10000,7 +10000,7 @@
       },
       "strLoggerStatSuccessLabel": {
         "note": "【.log stat】指令；成功列表标签格式",
-        "description": "统计子模板，仅替换本条列出的字段，不独立执行 Core 随机、转义等语法；最终作为统计消息的一部分发送。",
+        "description": "统计消息的子模板。",
         "fields": {
           "tSuccessItems": {
             "label": "成功统计条目",
@@ -10014,7 +10014,7 @@
       },
       "strLoggerStatFailLabel": {
         "note": "【.log stat】指令；失败列表标签格式",
-        "description": "统计子模板，仅替换本条列出的字段，不独立执行 Core 随机、转义等语法；最终作为统计消息的一部分发送。",
+        "description": "统计消息的子模板。",
         "fields": {
           "tFailItems": {
             "label": "失败统计条目",
@@ -10028,7 +10028,7 @@
       },
       "strLoggerStatSuccessFormat": {
         "note": "【.log stat】指令；成功检定单项格式",
-        "description": "统计子模板，仅替换本条列出的字段，不独立执行 Core 随机、转义等语法；最终作为统计消息的一部分发送。",
+        "description": "统计消息的子模板。",
         "fields": {
           "tCount": {
             "label": "条目数量",
@@ -10036,7 +10036,7 @@
           },
           "tSkillName": {
             "label": "技能名称",
-            "description": "当前技能名；批量删除等词条中也可表示条目列表"
+            "description": "当前技能名，批量操作时为条目列表"
           }
         },
         "capabilities": [
@@ -10046,7 +10046,7 @@
       },
       "strLoggerStatFailFormat": {
         "note": "【.log stat】指令；失败检定单项格式",
-        "description": "统计子模板，仅替换本条列出的字段，不独立执行 Core 随机、转义等语法；最终作为统计消息的一部分发送。",
+        "description": "统计消息的子模板。",
         "fields": {
           "tCount": {
             "label": "条目数量",
@@ -10054,7 +10054,7 @@
           },
           "tSkillName": {
             "label": "技能名称",
-            "description": "当前技能名；批量删除等词条中也可表示条目列表"
+            "description": "当前技能名，批量操作时为条目列表"
           }
         },
         "capabilities": [
@@ -10064,7 +10064,7 @@
       },
       "strLoggerStatEmptyText": {
         "note": "【.log stat】指令；统计数据为空时显示的文本",
-        "description": "统计文本或拼接分隔符，直接拼入统计消息，不解析变量或 Core 通用语法；需要换行时请直接输入实际换行。",
+        "description": "统计消息的拼接片段，换行请直接回车。",
         "fields": {},
         "capabilities": [
           "message_output",
@@ -10073,7 +10073,7 @@
       },
       "strLoggerStatPcCardSeparator": {
         "note": "【.log stat】指令；人物卡之间的分隔符",
-        "description": "统计文本或拼接分隔符，直接拼入统计消息，不解析变量或 Core 通用语法；需要换行时请直接输入实际换行。",
+        "description": "统计消息的拼接片段，换行请直接回车。",
         "fields": {},
         "capabilities": [
           "message_output",
@@ -10082,7 +10082,7 @@
       },
       "strLoggerStatUserFormat": {
         "note": "【.log stat all】指令；单个用户块格式",
-        "description": "统计子模板，仅替换本条列出的字段，不独立执行 Core 随机、转义等语法；最终作为统计消息的一部分发送。",
+        "description": "统计消息的子模板。",
         "fields": {
           "tUserName": {
             "label": "用户名称",
@@ -10100,7 +10100,7 @@
       },
       "strLoggerStatUserSeparator": {
         "note": "【.log stat all】指令；用户之间的分隔符",
-        "description": "统计文本或拼接分隔符，直接拼入统计消息，不解析变量或 Core 通用语法；需要换行时请直接输入实际换行。",
+        "description": "统计消息的拼接片段，换行请直接回车。",
         "fields": {},
         "capabilities": [
           "message_output",
@@ -10153,7 +10153,7 @@
         "fields": {
           "tContinueCode": {
             "label": "日志续接码",
-            "description": "日志跨平台续接码；由运行时生成，不在元数据中保存实际值"
+            "description": "日志跨平台续接码"
           },
           "tLogName": {
             "label": "日志名称",
@@ -10331,7 +10331,7 @@
       },
       "strOdysseyCnmodsFindNotFound": {
         "note": "【.cnmods find】指令；未找到该模组",
-        "description": "使用 Python .format，仅支持明确列出的字段；不执行 Core 随机、转义等语法。其他字面花括号须写成 {{ 和 }}，直接插入 {SPLIT} 会先被当作格式字段，因此不提供分条按钮。图片发送仍取决于平台与适配器。",
+        "description": "普通花括号请写成 {{ 和 }}。",
         "fields": {
           "tKeyId": {
             "label": "模组编号",
@@ -10380,7 +10380,7 @@
       },
       "strOdysseyCnmodsGetRangeError": {
         "note": "【.cnmods get】指令；序号超出范围",
-        "description": "其他字面花括号须写成 {{ 和 }}，直接插入 {SPLIT} 会先被当作格式字段，因此不提供分条按钮。",
+        "description": "普通花括号请写成 {{ 和 }}。",
         "fields": {
           "tRange": {
             "label": "选择序号上限",
@@ -10411,7 +10411,7 @@
       },
       "strOdysseyCnmodsGetMultiMatch": {
         "note": "【.cnmods get】指令；找到多个匹配的模组",
-        "description": "其他字面花括号须写成 {{ 和 }}，直接插入 {SPLIT} 会先被当作格式字段，因此不提供分条按钮。",
+        "description": "普通花括号请写成 {{ 和 }}。",
         "fields": {
           "tCnmodsResult": {
             "label": "模组查询结果",
@@ -10468,7 +10468,7 @@
       },
       "strOdysseyRulesSplit": {
         "note": "【.rules】指令；待选结果分隔符，默认为一个换行",
-        "description": "规则候选之间的分隔符，经过 Core 格式化后再拼接；不提供图片或独立分条入口。",
+        "description": "规则候选之间的分隔符。",
         "fields": {},
         "capabilities": [
           "core_format"
@@ -10491,25 +10491,25 @@
       },
       "strOdysseyKOOKBotMarketPulseUUID": {
         "note": "KOOK机器人服务平台心跳对接UUID",
-        "description": "KOOK 上报或展示配置，按普通字符串使用；不解析变量或通用语法，也不是聊天消息正文。",
+        "description": "KOOK 展示与上报配置。",
         "fields": {},
         "capabilities": []
       },
       "strOdysseyKOOKPlayGameMusicName": {
         "note": "KOOK在听音乐名称",
-        "description": "KOOK 上报或展示配置，按普通字符串使用；不解析变量或通用语法，也不是聊天消息正文。",
+        "description": "KOOK 展示与上报配置。",
         "fields": {},
         "capabilities": []
       },
       "strOdysseyKOOKPlayGameMusicSinger": {
         "note": "KOOK在听音乐歌手",
-        "description": "KOOK 上报或展示配置，按普通字符串使用；不解析变量或通用语法，也不是聊天消息正文。",
+        "description": "KOOK 展示与上报配置。",
         "fields": {},
         "capabilities": []
       },
       "strOdysseyKOOKPlayGameID": {
         "note": "KOOK在玩游戏ID；需要提前了解对应游戏的ID",
-        "description": "KOOK 上报或展示配置，按普通字符串使用；不解析变量或通用语法，也不是聊天消息正文。",
+        "description": "KOOK 展示与上报配置。",
         "fields": {},
         "capabilities": []
       }

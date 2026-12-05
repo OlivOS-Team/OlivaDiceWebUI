@@ -37,10 +37,12 @@ class ReplyFieldTest(unittest.TestCase):
                 with self.subTest(owner=owner, key=key):
                     self.assertNotIn('groups', entry)
                     self.assertIsInstance(entry['fields'], dict)
+                    self.assertLessEqual(len(entry.get('description', '')), 20)
                     for name, field in entry['fields'].items():
                         self.assertTrue(name)
                         self.assertRegex(field['label'], '[\u3400-\u9fff]')
                         self.assertRegex(field['description'], '[\u3400-\u9fff]')
+                        self.assertLessEqual(len(field['description']), 20)
         self.assertFalse(reply_fields._BUILTIN_FAILED)
         self.assertEqual(len(self.registry.snapshot(data['modules'])), 506)
 
@@ -53,7 +55,7 @@ class ReplyFieldTest(unittest.TestCase):
             self.assertNotIn('tName', fields(key))
             self.assertNotIn('tUserName', fields(key))
         self.assertEqual(set(fields('strHelpDocNotFound')), {'tUserName'})
-        self.assertIn('无', fields('strHelpDocNotFound')['tUserName']['description'])
+        self.assertEqual(fields('strHelpDocNotFound')['tUserName']['description'], '查询帮助的发送者昵称')
         self.assertEqual(set(fields('strTeamMemberFormat')), {'tPcName', 'tUserName'})
         self.assertEqual(set(fields('strMHEffect')), {'tOriginalLoss', 'tActualLoss'})
         self.assertTrue({'tOldValue', 'tNewValue'} <= set(fields('strTeamSkillUpdateResultFormat')))
@@ -99,6 +101,15 @@ class ReplyFieldTest(unittest.TestCase):
         self.assertNotIn('strThird', self.registry.snapshot([]))
         self.registry.register('ThirdPlugin', {'strReplacement': declaration('user_name', [])})
         self.assertEqual(set(self.registry.snapshot(['ThirdPlugin'])), {'strReplacement'})
+        self.assertEqual(self.registry.snapshot(['ThirdPlugin'])['strReplacement']['metadata']['capabilities'], [])
+        self.registry.register('ThirdPlugin', {'strDefaultCaps': {
+            'note': '省略能力时默认全部开启',
+            'fields': {'user_name': {'label': '用户名', 'description': '用户昵称'}},
+        }})
+        self.assertEqual(
+            self.registry.snapshot(['ThirdPlugin'])['strDefaultCaps']['metadata']['capabilities'],
+            list(reply_fields.DEFAULT_CAPABILITIES),
+        )
         self.registry.register('ThirdPlugin', {})
         self.assertEqual(self.registry.snapshot(['ThirdPlugin']), {})
 
@@ -158,7 +169,12 @@ class ReplyFieldTest(unittest.TestCase):
         selection = image['selection']
         encoded = image['text'].encode('utf-16-le')
         self.assertEqual(encoded[selection['start'] * 2:selection['end'] * 2].decode('utf-16-le'), '图片名.png')
-        self.assertIn('data/images/reply/表情/开心.png', image['description'])
+        self.assertIn('data/images/', image['description'])
+        self.assertIn('子目录', image['description'])
+        for tool in tools:
+            self.assertLessEqual(len(tool['description']), 20)
+        self.assertEqual(reply_fields.undeclared_metadata()['capabilities'], list(reply_fields.DEFAULT_CAPABILITIES))
+        self.assertLessEqual(len(reply_fields.undeclared_metadata()['description']), 20)
         tools[0]['requires'].clear()
         self.assertEqual(reply_fields.reply_tools()[0]['requires'], ['core_format'])
 
