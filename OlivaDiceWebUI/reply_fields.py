@@ -29,7 +29,7 @@ REPLY_TOOLS = (
     {'id': 'literal_pipe', 'label': '普通竖线', 'text': '{OR}',
      'description': '输出普通竖线字符', 'requires': ['core_format']},
     {'id': 'image', 'label': '图片', 'text': '[CQ:image,file=图片名.png]',
-     'description': '位于data/images/，支持子目录',
+     'description': '图片放在 OlivOS目录/data/images/ 下。可在其中新建子文件夹并用 / 分隔路径，如 data/images/表情/开心.png 写成 file=表情/开心.png。',
      'requires': ['message_output'], 'selection': {'start': 15, 'end': 22}},
 )
 

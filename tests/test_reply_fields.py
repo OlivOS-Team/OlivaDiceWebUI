@@ -171,9 +171,11 @@ class ReplyFieldTest(unittest.TestCase):
         encoded = image['text'].encode('utf-16-le')
         self.assertEqual(encoded[selection['start'] * 2:selection['end'] * 2].decode('utf-16-le'), '图片名.png')
         self.assertIn('data/images/', image['description'])
-        self.assertIn('子目录', image['description'])
+        self.assertIn('子文件夹', image['description'])
+        self.assertIn('file=表情/开心.png', image['description'])
         for tool in tools:
-            self.assertLessEqual(len(tool['description']), 20)
+            if tool['id'] != 'image':
+                self.assertLessEqual(len(tool['description']), 20)
         self.assertEqual(reply_fields.undeclared_metadata()['capabilities'], list(reply_fields.DEFAULT_CAPABILITIES))
         self.assertLessEqual(len(reply_fields.undeclared_metadata()['description']), 20)
         tools[0]['requires'].clear()
