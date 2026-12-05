@@ -32,7 +32,7 @@ import {
   type Deck,
   type HelpDoc,
   type Relations,
-  type Reply,
+  type RepliesResponse,
   type Setting,
 } from './api';
 import { Notice, SectionTitle, Select, useConfirm } from './ui';
@@ -192,7 +192,7 @@ function Dashboard({
     setLoading(true);
     Promise.allSettled([
       api<{ switches: Setting[] }>(`/api/switches${botQuery(scope)}`, token),
-      api<{ replies: Reply[] }>(`/api/replies${botQuery(scope)}`, token),
+      api<RepliesResponse>(`/api/replies${botQuery(scope)}`, token),
       api<{ docs: HelpDoc[] }>(`/api/help${botQuery(scope)}`, token),
       api<{ decks: Deck[]; groupCount: number }>(`/api/decks${botQuery(scope)}`, token),
     ]).then(results => {
@@ -988,6 +988,7 @@ export function OlivaDiceApp() {
           />
         ) : (
           <RepliesPage
+            key={bot}
             token={token}
             bot={bot}
             notify={notify}

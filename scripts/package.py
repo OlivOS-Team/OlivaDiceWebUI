@@ -13,6 +13,8 @@ SHARED_FILES = (
     'chance_custom.py',
     'deck_management.py',
     'gui_parity.py',
+    'reply_fields.py',
+    'reply_fields.json',
     'reply_notes.json',
     'service.py',
     'switch_notes.json',

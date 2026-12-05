@@ -9,13 +9,31 @@ export type Setting = {
   max: number;
   custom?: boolean;
 };
+export type ReplyField = { name: string; label: string; description: string };
+export type ReplyFieldMetadata = {
+  owner: string | null;
+  declared: boolean;
+  description: string;
+  fields: ReplyField[];
+  capabilities: string[];
+};
+export type ReplyTool = {
+  id: string;
+  label: string;
+  text: string;
+  description: string;
+  requires: string[];
+  selection?: { start: number; end: number };
+};
 export type Reply = {
   key: string;
   value: string;
   note: string;
   modified: boolean;
   default: string | null;
+  field_metadata: ReplyFieldMetadata;
 };
+export type RepliesResponse = { replies: Reply[]; reply_tools: ReplyTool[] };
 export type HelpDoc = {
   key: string;
   value: string;
