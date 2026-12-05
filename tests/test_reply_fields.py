@@ -165,6 +165,7 @@ class ReplyFieldTest(unittest.TestCase):
         self.assertEqual(by_id['literal_pipe']['text'], '{OR}')
         self.assertEqual(set(by_id['split']['requires']), {'message_output', 'message_split'})
         image = by_id['image']
+        self.assertEqual(image['text'], '[CQ:image,file=图片名.png]')
         self.assertEqual(image['requires'], ['message_output'])
         selection = image['selection']
         encoded = image['text'].encode('utf-16-le')

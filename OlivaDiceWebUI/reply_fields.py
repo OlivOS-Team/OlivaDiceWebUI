@@ -28,9 +28,9 @@ REPLY_TOOLS = (
      'requires': ['core_format']},
     {'id': 'literal_pipe', 'label': '普通竖线', 'text': '{OR}',
      'description': '输出普通竖线字符', 'requires': ['core_format']},
-    {'id': 'image', 'label': '图片', 'text': '[CQ:image,file=reply/图片名.png]',
+    {'id': 'image', 'label': '图片', 'text': '[CQ:image,file=图片名.png]',
      'description': '位于data/images/，支持子目录',
-     'requires': ['message_output'], 'selection': {'start': 21, 'end': 28}},
+     'requires': ['message_output'], 'selection': {'start': 15, 'end': 22}},
 )
 
 

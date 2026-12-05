@@ -658,106 +658,110 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
                       {draft.length} / {REPLY_LIMIT} 字
                     </span>
                   </div>
-                  <div
-                    className={
-                      hasInsertItems ? 'mt-5 grid gap-5 md:grid-cols-2 md:items-start' : 'mt-5'
-                    }
-                  >
-                    <div className="min-w-0">
-                      <label
-                        htmlFor="reply-content"
-                        className="mb-2 block text-sm font-medium"
-                      >
-                        回复内容
-                      </label>
-                      {hasInsertItems && (
-                        <p className="mb-2 text-xs text-muted-foreground">
-                          点击右侧按钮在光标处插入；插入后仍需手动保存。
-                        </p>
-                      )}
-                      <ReplyEditor
-                        key={creating ? 'new' : selected}
-                        id="reply-content"
-                        className="min-h-[240px] sm:min-h-[320px] md:min-h-[420px]"
-                        value={draft}
-                        maxLength={REPLY_LIMIT}
-                        onChange={setDraft}
-                        fields={fieldNames}
-                        controlRef={contentRef}
-                        onLimitExceeded={limitExceeded}
-                        disabled={busy}
-                      />
-                    </div>
+                  <div className="mt-5">
+                    <label
+                      htmlFor="reply-content"
+                      className="mb-2 block text-sm font-medium"
+                    >
+                      回复内容
+                    </label>
                     {hasInsertItems && (
-                      <div
-                        className={
-                          'min-w-0 space-y-4 rounded-xl border border-border/70 bg-muted/25 p-3.5 ' +
-                          'md:max-h-[540px] md:overflow-y-auto'
-                        }
-                      >
-                        {showFieldsSection && (
-                          <section
-                            className="space-y-2.5"
-                            aria-labelledby="reply-fields-title"
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="mb-2 text-xs text-muted-foreground">
+                        点击右侧按钮在光标处插入；插入后仍需手动保存。
+                      </p>
+                    )}
+                    <div
+                      className={
+                        hasInsertItems
+                          ? 'grid gap-4 md:grid-cols-[minmax(0,1fr)_270px] xl:grid-cols-[minmax(0,1fr)_316px]'
+                          : ''
+                      }
+                    >
+                      <div className="min-w-0">
+                        <ReplyEditor
+                          key={creating ? 'new' : selected}
+                          id="reply-content"
+                          className="min-h-[240px] sm:min-h-[320px] md:h-[460px]"
+                          value={draft}
+                          maxLength={REPLY_LIMIT}
+                          onChange={setDraft}
+                          fields={fieldNames}
+                          controlRef={contentRef}
+                          onLimitExceeded={limitExceeded}
+                          disabled={busy}
+                        />
+                      </div>
+                      {hasInsertItems && (
+                        <div
+                          className={
+                            'min-w-0 space-y-4 rounded-xl border border-border/70 bg-muted/25 p-3.5 ' +
+                            'md:h-[460px] md:overflow-y-auto'
+                          }
+                        >
+                          {showFieldsSection && (
+                            <section
+                              className="space-y-2.5"
+                              aria-labelledby="reply-fields-title"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <h4
+                                  id="reply-fields-title"
+                                  className="text-sm font-medium"
+                                >
+                                  当前回复字段
+                                </h4>
+                                {metadata?.owner && (
+                                  <span className="text-[11px] text-muted-foreground">
+                                    {metadata.owner}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="space-y-2">
+                                {fields.map((field, index) =>
+                                  renderInsertItem(
+                                    `field:${field.name}`,
+                                    `reply-field-${index}-desc`,
+                                    `{${field.name}}`,
+                                    field.label,
+                                    field.description,
+                                    () => insert(`{${field.name}}`),
+                                  ),
+                                )}
+                              </div>
+                            </section>
+                          )}
+                          {visibleTools.length > 0 && (
+                            <section
+                              className={
+                                showFieldsSection
+                                  ? 'space-y-2.5 border-t border-border/60 pt-3.5'
+                                  : 'space-y-2.5'
+                              }
+                              aria-labelledby="reply-tools-title"
+                            >
                               <h4
-                                id="reply-fields-title"
+                                id="reply-tools-title"
                                 className="text-sm font-medium"
                               >
-                                当前回复字段
+                                通用语法与图片
                               </h4>
-                              {metadata?.owner && (
-                                <span className="text-[11px] text-muted-foreground">
-                                  {metadata.owner}
-                                </span>
-                              )}
-                            </div>
-                            <div className="space-y-2">
-                              {fields.map((field, index) =>
-                                renderInsertItem(
-                                  `field:${field.name}`,
-                                  `reply-field-${index}-desc`,
-                                  `{${field.name}}`,
-                                  field.label,
-                                  field.description,
-                                  () => insert(`{${field.name}}`),
-                                ),
-                              )}
-                            </div>
-                          </section>
-                        )}
-                        {visibleTools.length > 0 && (
-                          <section
-                            className={
-                              showFieldsSection
-                                ? 'space-y-2.5 border-t border-border/60 pt-3.5'
-                                : 'space-y-2.5'
-                            }
-                            aria-labelledby="reply-tools-title"
-                          >
-                            <h4
-                              id="reply-tools-title"
-                              className="text-sm font-medium"
-                            >
-                              通用语法与图片
-                            </h4>
-                            <div className="space-y-2">
-                              {visibleTools.map((tool, index) =>
-                                renderInsertItem(
-                                  `tool:${tool.id}`,
-                                  `reply-tool-${index}-desc`,
-                                  tool.text,
-                                  tool.label,
-                                  tool.description,
-                                  () => insert(tool.text, tool.selection),
-                                ),
-                              )}
-                            </div>
-                          </section>
-                        )}
-                      </div>
-                    )}
+                              <div className="space-y-2">
+                                {visibleTools.map((tool, index) =>
+                                  renderInsertItem(
+                                    `tool:${tool.id}`,
+                                    `reply-tool-${index}-desc`,
+                                    tool.text,
+                                    tool.label,
+                                    tool.description,
+                                    () => insert(tool.text, tool.selection),
+                                  ),
+                                )}
+                              </div>
+                            </section>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
                     <div>
