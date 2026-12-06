@@ -1,23 +1,39 @@
 import React from 'react';
-import { BookOpenText, Download, Plus, RotateCcw, Save, Trash2, Upload } from 'lucide-react';
+import { Download, Plus, RotateCcw, Save, Trash2, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { cn } from '@/lib/utils';
 import { api, botQuery, readJsonFile, saveJsonFile, type HelpDoc } from '../api';
-import { Busy, Empty, SearchField, SectionTitle, scrollIntoViewOnMobile, useConfirm } from '../ui';
+import { useI18n } from '../i18n';
+import type { NotifyFunction } from '../notifications';
+import {
+  Busy,
+  Checkbox,
+  Empty,
+  InlineAlert,
+  PanelBar,
+  SearchField,
+  SectionTitle,
+  scrollIntoViewOnMobile,
+  useConfirm,
+} from '../ui';
 
 type StatusFilter = 'all' | 'modified' | 'unmodified' | 'custom';
 
 type Props = {
   token: string;
   bot: string;
-  notify: (message: string, error?: boolean) => void;
+  notify: NotifyFunction;
   onDirtyChange: (dirty: boolean) => void;
   masterHash?: string;
   pageOnlyMaster?: boolean;
   returnAccountLabel?: string;
 };
+
+const DISPLAY_CAP = 200;
+const HELP_LIMIT = 20000;
+
 export function HelpPage({
   token,
   bot,
@@ -27,61 +43,94 @@ export function HelpPage({
   pageOnlyMaster = false,
   returnAccountLabel = '',
 }: Props) {
+  const { t } = useI18n();
   const confirm = useConfirm();
   const [docs, setDocs] = React.useState<HelpDoc[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [query, setQuery] = React.useState('');
-  const [statusFilter, setStatusFilter] = React.useState<
-    'all' | 'modified' | 'unmodified' | 'custom'
-  >('all');
+  const [statusFilter, setStatusFilter] = React.useState<StatusFilter>('all');
   const [selected, setSelected] = React.useState('');
   const [newKey, setNewKey] = React.useState('');
   const [creating, setCreating] = React.useState(false);
   const [draft, setDraft] = React.useState('');
+  const [loadVersion, setLoadVersion] = React.useState(0);
   const [busy, setBusy] = React.useState(false);
   const inputRef = React.useRef<HTMLInputElement>(null);
   const listRef = React.useRef<HTMLDivElement>(null);
   const editorRef = React.useRef<HTMLDivElement>(null);
+  const loadSeqRef = React.useRef(0);
+  const mountedRef = React.useRef(true);
+  const botRef = React.useRef(bot);
+  botRef.current = bot;
+
+  React.useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const scrollToEditorOnMobile = () => scrollIntoViewOnMobile(editorRef.current);
-  const load = React.useCallback(async () => {
+
+  const load = React.useCallback(async (): Promise<HelpDoc[] | null> => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     try {
       const next = (await api<{ docs: HelpDoc[] }>(`/api/help${botQuery(bot)}`, token)).docs;
+      if (seq !== loadSeqRef.current) return null;
       setDocs(next);
       setSelected(current =>
         next.some(item => item.key === current) ? current : next[0]?.key || '',
       );
+      setLoadVersion(version => version + 1);
+      return next;
     } catch (cause) {
-      notify((cause as Error).message, true);
+      if (seq !== loadSeqRef.current) return null;
+      notify((cause as Error).message, { kind: 'error' });
+      return null;
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
   }, [bot, token, notify]);
+
   React.useEffect(() => {
+    setDocs([]);
     setSelected('');
     setCreating(false);
+    setNewKey('');
+    setDraft('');
     setStatusFilter('all');
     void load();
+    return () => {
+      loadSeqRef.current += 1;
+    };
   }, [load]);
+
   const active = docs.find(doc => doc.key === selected);
+
   React.useEffect(() => {
     if (!creating) setDraft(active?.value || '');
-  }, [active?.key, active?.value, creating]);
-  React.useEffect(() => {
-    onDirtyChange(creating ? Boolean(newKey || draft) : Boolean(active && draft !== active.value));
-    return () => onDirtyChange(false);
-  }, [active, creating, newKey, draft, onDirtyChange]);
+  }, [active?.key, active?.value, creating, loadVersion]);
+
   const hasDraft = creating ? Boolean(newKey || draft) : Boolean(active && draft !== active.value);
+
+  React.useEffect(() => {
+    onDirtyChange(hasDraft);
+    return () => onDirtyChange(false);
+  }, [hasDraft, onDirtyChange]);
+
   const matchesStatus = (doc: HelpDoc, filter: StatusFilter) => {
     if (filter === 'all') return true;
     if (filter === 'custom') return doc.custom;
     return doc.modified === (filter === 'modified');
   };
+
   const filtered = docs.filter(
     doc =>
       matchesStatus(doc, statusFilter) &&
       `${doc.key} ${doc.value}`.toLowerCase().includes(query.toLowerCase()),
   );
+
   const updateFilter = (nextQuery: string, nextStatusFilter: StatusFilter) => {
     const next = docs.filter(
       doc =>
@@ -94,358 +143,402 @@ export function HelpPage({
     setStatusFilter(nextStatusFilter);
     if (listRef.current) listRef.current.scrollTop = 0;
   };
+
+  const discard = async () =>
+    !hasDraft ||
+    confirm(t('help.discardConfirm'), {
+      confirmLabel: t('confirm.discard'),
+      destructive: true,
+    });
+
   const choose = async (key: string) => {
-    if (
-      (creating || draft !== active?.value) &&
-      !(await confirm('当前词条尚未保存，确定放弃修改吗？', {
-        confirmLabel: '放弃修改',
-        destructive: true,
-      }))
-    )
+    if (key === selected && !creating) {
+      scrollToEditorOnMobile();
       return;
+    }
+    if (!(await discard())) return;
     setCreating(false);
     setSelected(key);
     scrollToEditorOnMobile();
   };
+
   const create = async () => {
-    if (
-      active &&
-      draft !== active.value &&
-      !(await confirm('当前词条尚未保存，确定放弃修改吗？', {
-        confirmLabel: '放弃修改',
-        destructive: true,
-      }))
-    )
-      return;
+    if (!(await discard())) return;
     setSelected('');
     setNewKey('');
     setDraft('');
     setCreating(true);
     scrollToEditorOnMobile();
   };
+
+  const refresh = async () => {
+    const requestBot = bot;
+    if (!(await discard())) return;
+    if (!mountedRef.current || botRef.current !== requestBot) return;
+    const next = await load();
+    if (next && mountedRef.current && botRef.current === requestBot) {
+      setCreating(false);
+      setNewKey('');
+    }
+  };
+
   const save = async () => {
+    const requestBot = bot;
     const key = creating ? newKey.trim() : active?.key;
     if (!key) {
-      notify('请输入词条名称', true);
+      notify(t('help.error.emptyKey'), { kind: 'warning' });
       return;
     }
     if (creating && docs.some(doc => doc.key === key)) {
-      notify('词条已存在，请在列表中编辑', true);
+      notify(t('help.error.duplicateKey'), { kind: 'warning' });
       return;
     }
     setBusy(true);
     try {
-      await api('/api/help', token, { bot, key, value: draft });
-      await load();
+      await api('/api/help', token, { bot: requestBot, key, value: draft });
+      notify(t('help.saved'), { kind: 'success' });
+      if (!mountedRef.current || botRef.current !== requestBot) return;
       setCreating(false);
+      setNewKey('');
       setSelected(key);
-      notify('帮助词条已保存');
+      await load();
     } catch (cause) {
-      notify((cause as Error).message, true);
+      notify((cause as Error).message, { kind: 'error' });
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
+
   const remove = async () => {
+    const requestBot = bot;
+    const targetKey = active?.key;
     if (
       !active?.custom ||
-      !(await confirm(`确定删除自定义词条「${active.key}」吗？`, {
-        confirmLabel: '删除',
+      !targetKey ||
+      !(await confirm(t('help.deleteConfirm', { key: targetKey }), {
+        confirmLabel: t('action.delete'),
         destructive: true,
       }))
     )
       return;
+    if (!mountedRef.current || botRef.current !== requestBot) return;
     setBusy(true);
     try {
-      await api('/api/help', token, { bot, key: active.key, action: 'delete' });
+      await api('/api/help', token, { bot: requestBot, key: targetKey, action: 'delete' });
+      notify(t('help.deleted'), { kind: 'success' });
+      if (!mountedRef.current || botRef.current !== requestBot) return;
       setSelected('');
       await load();
-      notify('词条已删除');
     } catch (cause) {
-      notify((cause as Error).message, true);
+      notify((cause as Error).message, { kind: 'error' });
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
+
   const exportJson = async () => {
+    const requestBot = bot;
     try {
       const result = await api<{ docs: Record<string, string> }>(
-        `/api/help/export${botQuery(bot)}`,
+        `/api/help/export${botQuery(requestBot)}`,
         token,
       );
-      saveJsonFile({ helpdoc: result.docs }, `olivadice-help-${bot}.json`);
+      saveJsonFile({ helpdoc: result.docs }, `olivadice-help-${requestBot}.json`);
     } catch (cause) {
-      notify((cause as Error).message, true);
+      notify((cause as Error).message, { kind: 'error' });
     }
   };
+
   const importJson = async (file?: File) => {
     if (!file) return;
+    const requestBot = bot;
     try {
-      const data = await readJsonFile(file);
+      let data: Record<string, unknown>;
+      try {
+        data = await readJsonFile(file);
+      } catch (cause) {
+        notify((cause as Error).message, { kind: 'error' });
+        return;
+      }
+      if (!mountedRef.current || botRef.current !== requestBot) return;
       const incoming =
         data.helpdoc && typeof data.helpdoc === 'object' && !Array.isArray(data.helpdoc)
           ? (data.helpdoc as Record<string, unknown>)
           : data;
       if (
-        await confirm(
-          `将导入 ${Object.keys(incoming).length} 条帮助词条到当前账号；文件中的同名词条会覆盖当前自定义值，继续吗？`,
-          { confirmLabel: '导入' },
-        )
+        await confirm(t('help.importConfirm', { count: Object.keys(incoming).length }), {
+          confirmLabel: t('action.import'),
+        })
       ) {
+        if (!mountedRef.current || botRef.current !== requestBot) return;
         setBusy(true);
         try {
-          await api('/api/help/manage', token, { bot, action: 'import', data });
+          await api('/api/help/manage', token, { bot: requestBot, action: 'import', data });
+          notify(t('help.imported'), { kind: 'success' });
+          if (!mountedRef.current || botRef.current !== requestBot) return;
           await load();
-          notify('帮助词条已导入当前账号');
         } catch (cause) {
-          notify((cause as Error).message, true);
+          notify((cause as Error).message, { kind: 'error' });
         } finally {
-          setBusy(false);
+          if (mountedRef.current) setBusy(false);
         }
       }
-    } catch (cause) {
-      notify((cause as Error).message, true);
+    } finally {
+      if (inputRef.current) inputRef.current.value = '';
     }
-    if (inputRef.current) inputRef.current.value = '';
   };
+
   return (
     <>
+      <input
+        ref={inputRef}
+        type="file"
+        accept=".json,application/json"
+        className="hidden"
+        onChange={event => void importJson(event.target.files?.[0])}
+      />
       <SectionTitle
-        eyebrow="HELP LIBRARY"
-        title="词条列表"
-        description="维护 .help 可查询的词条；内置词条可覆盖，自定义词条可删除。导入导出只作用于当前账号。"
+        title={t('help.title')}
         action={
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-1.5">
             <Button
+              type="button"
               size="sm"
               variant="outline"
-              onClick={() => void load()}
+              onClick={() => inputRef.current?.click()}
+              disabled={busy}
             >
-              <RotateCcw className="mr-2 h-4 w-4" />
-              刷新
+              <Upload className="mr-1.5 h-3.5 w-3.5" />
+              {t('help.import')}
             </Button>
             <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => void exportJson()}
+              disabled={busy}
+            >
+              <Download className="mr-1.5 h-3.5 w-3.5" />
+              {t('help.export')}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => void refresh()}
+              disabled={busy}
+            >
+              <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+              {t('action.refresh')}
+            </Button>
+            <Button
+              type="button"
               size="sm"
               onClick={() => void create()}
+              disabled={busy}
             >
-              <Plus className="mr-2 h-4 w-4" />
-              新增词条
+              <Plus className="mr-1.5 h-3.5 w-3.5" />
+              {t('help.create')}
             </Button>
           </div>
         }
       />
+
       {pageOnlyMaster && (
-        <div
-          className={
-            `mb-5 break-words rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm ` +
-            `leading-6 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 ` +
-            `dark:text-amber-100`
-          }
+        <InlineAlert
+          tone="warning"
+          className="mb-3 break-words"
         >
-          当前主账号未启用，仅本页可见。离开后返回【{returnAccountLabel || '对应账号'}】。
-        </div>
+          {t('help.pageOnlyMasterNotice', {
+            account: returnAccountLabel || t('help.fallbackAccount'),
+          })}
+        </InlineAlert>
       )}
       {!pageOnlyMaster && masterHash && (
-        <div
-          className={
-            `mb-5 break-words rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm ` +
-            `leading-6 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 ` +
-            `dark:text-amber-100`
-          }
+        <InlineAlert
+          tone="warning"
+          className="mb-3 break-words"
         >
-          本页面遵循主从连接，若不设定在全局内，从账号读取主账号的帮助文档，但仍可独立设定以便于断开主从连接后使用。当前账号为从账号，若要修改当前生效内容，请改主账号。
-        </div>
+          {t('help.slaveReadOnlyNotice')}
+        </InlineAlert>
       )}
-      <div className="mb-5 flex flex-wrap gap-2">
-        <input
-          ref={inputRef}
-          type="file"
-          accept=".json,application/json"
-          className="hidden"
-          onChange={event => void importJson(event.target.files?.[0])}
-        />
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => inputRef.current?.click()}
-          disabled={busy}
-        >
-          <Upload className="mr-2 h-4 w-4" />
-          导入词条
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => void exportJson()}
-          disabled={busy}
-        >
-          <Download className="mr-2 h-4 w-4" />
-          导出词条
-        </Button>
-      </div>
+
       {loading ? (
         <Busy />
       ) : (
-        <div className="grid gap-4 lg:min-h-[600px] lg:grid-cols-[320px_minmax(0,1fr)]">
-          <Card className="min-w-0 overflow-hidden border-slate-200 shadow-sm">
-            <div className="space-y-3 border-b p-3.5 sm:p-4">
+        <div className="grid gap-3 lg:min-h-[600px] lg:grid-cols-[320px_minmax(0,1fr)]">
+          <div className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-card">
+            <div className="space-y-2.5 border-b border-border bg-bar/40 p-3">
               <SearchField
                 value={query}
                 onChange={value => updateFilter(value, statusFilter)}
-                placeholder="搜索词条或内容"
+                placeholder={t('help.searchPlaceholder')}
               />
-              <div
-                className={
-                  'flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500'
-                }
-              >
-                <span>
-                  {filtered.length} / {docs.length} 条词条
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                <span className="font-mono tabular-nums">
+                  {t('help.count', { shown: filtered.length, total: docs.length })}
                 </span>
-                <div className="flex flex-wrap gap-3">
-                  <label className="flex cursor-pointer items-center gap-1.5">
-                    <input
-                      type="checkbox"
-                      checked={statusFilter === 'modified'}
-                      onChange={event =>
-                        updateFilter(query, event.target.checked ? 'modified' : 'all')
-                      }
-                    />
-                    仅看已修改
-                  </label>
-                  <label className="flex cursor-pointer items-center gap-1.5">
-                    <input
-                      type="checkbox"
-                      checked={statusFilter === 'unmodified'}
-                      onChange={event =>
-                        updateFilter(query, event.target.checked ? 'unmodified' : 'all')
-                      }
-                    />
-                    仅看未修改
-                  </label>
-                  <label className="flex cursor-pointer items-center gap-1.5">
-                    <input
-                      type="checkbox"
-                      checked={statusFilter === 'custom'}
-                      onChange={event =>
-                        updateFilter(query, event.target.checked ? 'custom' : 'all')
-                      }
-                    />
-                    仅看自定义
-                  </label>
+                <div className="flex flex-wrap items-center gap-3">
+                  <Checkbox
+                    className="gap-1.5 text-xs text-muted-foreground"
+                    checked={statusFilter === 'modified'}
+                    onChange={checked => updateFilter(query, checked ? 'modified' : 'all')}
+                    label={t('help.filter.modified')}
+                  />
+                  <Checkbox
+                    className="gap-1.5 text-xs text-muted-foreground"
+                    checked={statusFilter === 'unmodified'}
+                    onChange={checked => updateFilter(query, checked ? 'unmodified' : 'all')}
+                    label={t('help.filter.unmodified')}
+                  />
+                  <Checkbox
+                    className="gap-1.5 text-xs text-muted-foreground"
+                    checked={statusFilter === 'custom'}
+                    onChange={checked => updateFilter(query, checked ? 'custom' : 'all')}
+                    label={t('help.filter.custom')}
+                  />
                 </div>
               </div>
             </div>
             <div
               ref={listRef}
-              className="max-h-[300px] overflow-y-auto p-2 sm:max-h-[380px] lg:max-h-[620px]"
+              className="max-h-[300px] flex-1 divide-y divide-border overflow-y-auto sm:max-h-[380px] lg:max-h-[620px]"
             >
               {filtered.length ? (
-                filtered.slice(0, 200).map(doc => (
-                  <button
-                    key={doc.key}
-                    onClick={() => void choose(doc.key)}
-                    className={
-                      `mb-1 flex w-full items-center justify-between gap-2 rounded-lg px-3 ` +
-                      `py-2.5 text-left text-sm ` +
-                      `${
-                        selected === doc.key && !creating
-                          ? 'bg-brand-50 font-medium text-brand-800 ring-1 ring-brand-200'
-                          : 'hover:bg-slate-50'
-                      }`
-                    }
-                  >
-                    <span className="min-w-0 truncate">{doc.key}</span>
-                    {doc.modified && (
-                      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand-500" />
-                    )}
-                  </button>
-                ))
+                filtered.slice(0, DISPLAY_CAP).map(doc => {
+                  const isSelected = selected === doc.key && !creating;
+                  return (
+                    <button
+                      key={doc.key}
+                      type="button"
+                      onClick={() => void choose(doc.key)}
+                      className={cn(
+                        'flex w-full items-center justify-between gap-2 px-3 ' +
+                          'py-2.5 text-left text-sm transition-colors ' +
+                          'focus-visible:outline-none focus-visible:ring-1 ' +
+                          'focus-visible:ring-inset focus-visible:ring-ring',
+                        isSelected
+                          ? 'bg-accent/60 font-medium text-foreground'
+                          : 'text-foreground hover:bg-accent/30',
+                      )}
+                    >
+                      <span className="min-w-0 truncate">{doc.key}</span>
+                      {doc.modified && (
+                        <span
+                          aria-hidden="true"
+                          className="h-1.5 w-1.5 shrink-0 rounded-[1px] bg-primary"
+                        />
+                      )}
+                    </button>
+                  );
+                })
               ) : (
-                <Empty title="没有匹配的词条" />
-              )}
-              {filtered.length > 200 && (
-                <div className="p-3 text-center text-xs text-slate-500">
-                  只显示前 200 条，请输入关键词缩小范围
-                </div>
+                <Empty
+                  className="border-0 bg-transparent"
+                  title={t('help.emptySearch')}
+                />
               )}
             </div>
-          </Card>
-          <Card
+            {filtered.length > DISPLAY_CAP && (
+              <div className="border-t border-border bg-bar/40 px-3 py-2 text-center text-xs text-muted-foreground">
+                {t('help.truncatedHint')}
+              </div>
+            )}
+          </div>
+
+          <div
             ref={editorRef}
-            className="min-w-0 scroll-mt-28 border-slate-200 shadow-sm"
+            className="flex min-w-0 scroll-mt-28 flex-col overflow-hidden rounded-lg border border-border bg-card"
           >
-            <CardContent className="p-4 sm:p-5 md:p-7">
-              {creating || active ? (
-                <>
-                  <div className="flex items-center gap-2 text-xs font-medium text-brand-600">
-                    <BookOpenText className="h-4 w-4 shrink-0" />
-                    {creating ? '新建词条' : active?.default === null ? '自定义词条' : '内置词条'}
-                  </div>
-                  {creating ? (
-                    <div className="mt-5">
+            {creating || active ? (
+              <>
+                <PanelBar
+                  title={
+                    creating ? (
+                      t('help.badge.creating')
+                    ) : (
+                      <span className="break-all">{active?.key}</span>
+                    )
+                  }
+                  meta={
+                    !creating
+                      ? active?.default === null
+                        ? t('help.badge.custom')
+                        : t('help.badge.builtin')
+                      : undefined
+                  }
+                  action={
+                    <span className="shrink-0 whitespace-nowrap rounded-sm border border-border bg-card px-2 py-0.5 font-mono text-xs tabular-nums text-muted-foreground">
+                      {t('common.unit.charsLimit', { count: draft.length, limit: HELP_LIMIT })}
+                    </span>
+                  }
+                />
+                <div className="flex flex-1 flex-col p-3.5 sm:p-4 md:p-5">
+                  {creating && (
+                    <div className="mb-4">
                       <label
                         htmlFor="help-key"
-                        className="mb-2 block text-sm font-medium"
+                        className="mb-1.5 block text-xs font-semibold text-foreground sm:text-sm"
                       >
-                        词条名称
+                        {t('help.keyLabel')}
                       </label>
                       <Input
                         id="help-key"
                         maxLength={100}
                         value={newKey}
                         onChange={event => setNewKey(event.target.value)}
-                        placeholder="例如：跑团规则"
+                        placeholder={t('help.keyPlaceholder')}
                       />
                     </div>
-                  ) : (
-                    <h3 className="mt-3 break-all text-lg font-semibold sm:text-xl">
-                      {active?.key}
-                    </h3>
                   )}
-                  <div className="mt-5 sm:mt-6">
+                  <div className="flex flex-1 flex-col">
                     <label
                       htmlFor="help-content"
-                      className="mb-2 block text-sm font-medium"
+                      className="mb-1.5 block text-xs font-semibold text-foreground sm:text-sm"
                     >
-                      帮助内容
+                      {t('help.contentLabel')}
                     </label>
                     <Textarea
                       id="help-content"
-                      className="min-h-[240px] resize-y bg-white text-base leading-6 sm:min-h-[350px] sm:text-sm"
+                      className="min-h-[240px] flex-1 resize-y leading-6 sm:min-h-[350px]"
                       value={draft}
-                      maxLength={20000}
+                      maxLength={HELP_LIMIT}
                       onChange={event => setDraft(event.target.value)}
                     />
                   </div>
-                  <div className="mt-4 flex flex-wrap justify-between gap-2">
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3.5">
                     <div>
                       {active?.custom && !creating && (
                         <Button
+                          type="button"
                           variant="outline"
-                          className="text-rose-600 hover:text-rose-700"
+                          className="text-destructive hover:border-destructive/50 hover:bg-destructive/10 hover:text-destructive"
                           onClick={() => void remove()}
                           disabled={busy}
                         >
-                          <Trash2 className="mr-2 h-4 w-4" />
-                          删除
+                          <Trash2 className="mr-1.5 h-4 w-4" />
+                          {t('action.delete')}
                         </Button>
                       )}
                     </div>
                     <Button
+                      type="button"
                       onClick={() => void save()}
                       disabled={busy || (!creating && draft === active?.value)}
                     >
-                      <Save className="mr-2 h-4 w-4" />
-                      保存词条
+                      <Save className="mr-1.5 h-4 w-4" />
+                      {t('help.save')}
                     </Button>
                   </div>
-                </>
-              ) : (
-                <Empty title="选择或新增帮助词条" />
-              )}
-            </CardContent>
-          </Card>
+                </div>
+              </>
+            ) : (
+              <Empty
+                className="min-h-[320px] flex-1 border-0 bg-transparent"
+                title={t('help.selectEmpty')}
+              />
+            )}
+          </div>
         </div>
       )}
     </>

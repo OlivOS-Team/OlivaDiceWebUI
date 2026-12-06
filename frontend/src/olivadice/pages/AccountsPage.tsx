@@ -1,24 +1,31 @@
 import React from 'react';
-import { Bot, Crown, Download, Link2, Plus, Trash2, Unlink2, Upload } from 'lucide-react';
+import { Download, Plus, Trash2, Unlink2, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { api, botQuery, downloadFile, uploadFile, type Account, type Master } from '../api';
-import { Busy, Empty, SectionTitle, Select, useConfirm } from '../ui';
+import { cn } from '@/lib/utils';
+import {
+  api,
+  botQuery,
+  downloadFile,
+  uploadFile,
+  type Account,
+  type Master,
+  type Relations,
+} from '../api';
+import { useI18n } from '../i18n';
+import type { NotifyFunction } from '../notifications';
+import { Busy, Empty, InlineAlert, PanelBar, SectionTitle, Select, useConfirm } from '../ui';
 
 type Props = {
   token: string;
   bot: string;
   accounts: Account[];
   selectBot: (hash: string) => void;
-  notify: (message: string, error?: boolean) => void;
+  notify: NotifyFunction;
 };
-type Relations = {
-  available: boolean;
-  accountHashes: string[];
-  relations: { master: string; slave: string; masterOnline: boolean; slaveOnline: boolean }[];
-};
+
 export function AccountsPage({ token, bot, accounts, selectBot, notify }: Props) {
+  const { t, translateAccountLabel, translateText } = useI18n();
   const confirm = useConfirm();
   const [masters, setMasters] = React.useState<Master[]>([]);
   const [loading, setLoading] = React.useState(true);
@@ -34,52 +41,113 @@ export function AccountsPage({ token, bot, accounts, selectBot, notify }: Props)
   const [sourceBot, setSourceBot] = React.useState('');
   const [zipFile, setZipFile] = React.useState<File | null>(null);
   const [zipSource, setZipSource] = React.useState('');
+  const zipInputRef = React.useRef<HTMLInputElement>(null);
+  const loadSeqRef = React.useRef(0);
+  const mountedRef = React.useRef(true);
+  const botRef = React.useRef(bot);
+  botRef.current = bot;
+
+  React.useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const botAccounts = accounts.filter(account => account.hash !== 'unity');
   const current = accounts.find(account => account.hash === bot);
+  const copyCandidates = botAccounts.filter(account => account.hash !== bot);
+  const validSourceBot = copyCandidates.some(account => account.hash === sourceBot)
+    ? sourceBot
+    : '';
+
   const relationOptions = Array.from(
-    new Set([
-      ...accounts.filter(account => account.hash !== 'unity').map(account => account.hash),
-      ...relations.accountHashes,
-    ]),
-  ).map(hash => ({
-    value: hash,
-    label: accounts.find(account => account.hash === hash)?.label || `未连接 · ${hash}`,
-  }));
+    new Set([...botAccounts.map(account => account.hash), ...relations.accountHashes]),
+  ).map(hash => {
+    const account = accounts.find(item => item.hash === hash);
+    return {
+      value: hash,
+      label: account
+        ? translateAccountLabel(account)
+        : t('accounts.relations.disconnectedOption', { hash }),
+    };
+  });
+  const validMasterBot = relationOptions.some(option => option.value === masterBot)
+    ? masterBot
+    : '';
+  const validSlaveBot = relationOptions.some(option => option.value === slaveBot) ? slaveBot : '';
+
   const load = React.useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     if (bot === 'unity') {
       setMasters([]);
       setLoading(false);
       return;
     }
+    setMasters([]);
     setLoading(true);
     try {
-      setMasters((await api<{ masters: Master[] }>(`/api/masters${botQuery(bot)}`, token)).masters);
+      const result = await api<{ masters: Master[] }>(`/api/masters${botQuery(bot)}`, token);
+      if (seq !== loadSeqRef.current) return;
+      setMasters(result.masters);
     } catch (cause) {
-      notify((cause as Error).message, true);
+      if (seq === loadSeqRef.current) {
+        notify((cause as Error).message, { kind: 'error' });
+      }
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
   }, [bot, token, notify]);
+
   React.useEffect(() => {
     void load();
+    return () => {
+      loadSeqRef.current += 1;
+    };
   }, [load]);
+
   React.useEffect(() => {
+    setZipFile(null);
+    setZipSource('');
+    if (zipInputRef.current) zipInputRef.current.value = '';
+  }, [bot]);
+
+  React.useEffect(() => {
+    let active = true;
     void api<Relations>('/api/relations', token)
-      .then(setRelations)
-      .catch(cause => notify((cause as Error).message, true));
+      .then(value => {
+        if (active) setRelations(value);
+      })
+      .catch(cause => {
+        if (active) notify((cause as Error).message, { kind: 'error' });
+      });
+    return () => {
+      active = false;
+    };
   }, [token, notify]);
+
   const change = async (action: 'add' | 'remove', id: string) => {
+    const requestBot = botRef.current;
     setBusy(true);
     try {
-      const result = await api<{ value: Master[] }>('/api/masters', token, { bot, action, id });
+      const result = await api<{ value: Master[] }>('/api/masters', token, {
+        bot: requestBot,
+        action,
+        id,
+      });
+      notify(action === 'add' ? t('accounts.masters.added') : t('accounts.masters.removed'), {
+        kind: 'success',
+      });
+      if (!mountedRef.current || botRef.current !== requestBot) return;
       setMasters(result.value);
       setNewId('');
-      notify(action === 'add' ? '骰主已添加' : '骰主已移除');
     } catch (cause) {
-      notify((cause as Error).message, true);
+      notify((cause as Error).message, { kind: 'error' });
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
+
   const changeRelation = async (action: 'link' | 'unlink', slave: string, master?: string) => {
     setBusy(true);
     try {
@@ -89,378 +157,470 @@ export function AccountsPage({ token, bot, accounts, selectBot, notify }: Props)
         slave,
         master,
       });
+      notify(
+        action === 'link' ? t('accounts.relations.linked') : t('accounts.relations.unlinked'),
+        {
+          kind: 'success',
+        },
+      );
+      if (!mountedRef.current) return;
       setRelations(result.value);
-      notify(action === 'link' ? '账号已关联' : '账号关联已取消');
     } catch (cause) {
-      notify((cause as Error).message, true);
+      notify((cause as Error).message, { kind: 'error' });
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
+
   const copyData = async () => {
+    const requestBot = bot;
+    const source = validSourceBot;
     if (
-      !sourceBot ||
-      bot === 'unity' ||
-      !(await confirm('将源账号数据复制到当前账号？系统会先备份目标账号现有数据。', {
-        confirmLabel: '复制',
+      !source ||
+      requestBot === 'unity' ||
+      !(await confirm(t('accounts.migration.copyConfirm'), {
+        confirmLabel: t('action.copy'),
       }))
-    )
+    ) {
       return;
+    }
+    if (!mountedRef.current || botRef.current !== requestBot) return;
     setBusy(true);
     try {
       const result = await api<{ value: string }>('/api/account/copy', token, {
-        bot,
-        source: sourceBot,
-        target: bot,
+        bot: requestBot,
+        source,
+        target: requestBot,
       });
-      notify(result.value);
+      notify(result.value, { kind: 'success' });
     } catch (cause) {
-      notify((cause as Error).message, true);
+      notify((cause as Error).message, { kind: 'error' });
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
+
   const exportData = async () => {
-    if (bot === 'unity') return;
+    const requestBot = bot;
+    if (requestBot === 'unity') return;
     setBusy(true);
     try {
-      await downloadFile(`/api/account/export${botQuery(bot)}`, token, `account_export_${bot}.zip`);
-      notify('账号压缩包已下载');
+      await downloadFile(
+        `/api/account/export${botQuery(requestBot)}`,
+        token,
+        `account_export_${requestBot}.zip`,
+      );
+      notify(t('accounts.migration.exported'), { kind: 'success' });
     } catch (cause) {
-      notify((cause as Error).message, true);
+      notify((cause as Error).message, { kind: 'error' });
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
+
   const importData = async () => {
+    const requestBot = bot;
+    const file = zipFile;
+    const source = zipSource;
     if (
-      !zipFile ||
-      !zipSource ||
-      bot === 'unity' ||
-      !(await confirm('将压缩包导入到当前账号？系统会先备份目标账号现有数据。', {
-        confirmLabel: '导入',
+      !file ||
+      !source ||
+      requestBot === 'unity' ||
+      !(await confirm(t('accounts.migration.importConfirm'), {
+        confirmLabel: t('action.import'),
       }))
-    )
+    ) {
       return;
+    }
+    if (!mountedRef.current || botRef.current !== requestBot) return;
     setBusy(true);
     try {
-      const query = `?bot=${encodeURIComponent(bot)}&source=${encodeURIComponent(zipSource)}`;
+      const query = `?bot=${encodeURIComponent(requestBot)}&source=${encodeURIComponent(source)}`;
       const result = await uploadFile<{ value: string }>(
         `/api/account/import${query}`,
         token,
-        zipFile,
+        file,
       );
-      notify(result.value);
+      notify(result.value, { kind: 'success' });
+      if (!mountedRef.current || botRef.current !== requestBot) return;
       setZipFile(null);
+      if (zipInputRef.current) zipInputRef.current.value = '';
     } catch (cause) {
-      notify((cause as Error).message, true);
+      notify((cause as Error).message, { kind: 'error' });
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
+
   const removeMaster = async (id: string) => {
-    if (await confirm(`确定移除骰主 ${id} 吗？`, { confirmLabel: '移除', destructive: true }))
+    const requestBot = bot;
+    if (
+      await confirm(t('accounts.masters.removeConfirm', { id }), {
+        confirmLabel: t('action.remove'),
+        destructive: true,
+      })
+    ) {
+      if (!mountedRef.current || botRef.current !== requestBot) return;
       await change('remove', id);
+    }
   };
+
   const unlink = async (slave: string) => {
-    if (await confirm('确定断开此账号关联吗？', { confirmLabel: '断开', destructive: true }))
+    if (
+      await confirm(t('accounts.relations.unlinkConfirm'), {
+        confirmLabel: t('accounts.relations.unlink'),
+        destructive: true,
+      })
+    ) {
+      if (!mountedRef.current) return;
       await changeRelation('unlink', slave);
+    }
   };
+
   const relationLabel = (hash: string, online: boolean | undefined) => {
-    if (online === false) return `未知账号 ${hash.slice(0, 8)}…`;
-    return accounts.find(account => account.hash === hash)?.label || hash;
+    if (online === false) return t('accounts.relations.unknownAccount', { hash: hash.slice(0, 8) });
+    const account = accounts.find(item => item.hash === hash);
+    return account ? translateAccountLabel(account) : hash;
   };
-  const OfflineBadge = () => (
-    <span
-      className={
-        'shrink-0 whitespace-nowrap rounded-full bg-slate-200 px-2 py-0.5 text-[11px] ' +
-        'font-medium text-slate-500 dark:bg-slate-700 dark:text-slate-300'
-      }
-    >
-      离线
-    </span>
-  );
+
   return (
     <>
-      <SectionTitle
-        eyebrow="BOT ACCOUNTS"
-        title="机器人账号"
-        description="切换 OlivOS 当前进程中的机器人账号，维护该账号的骰主权限。"
-      />
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
-        <div className="min-w-0 space-y-3">
-          {accounts.filter(account => account.hash !== 'unity').length ? (
-            accounts
-              .filter(account => account.hash !== 'unity')
-              .map(account => (
-                <Card
-                  key={account.hash}
-                  className={`border-slate-200 shadow-sm ${
-                    bot === account.hash ? 'ring-2 ring-brand-200' : ''
-                  }`}
-                >
-                  <CardContent className="flex flex-wrap items-center gap-3 p-4 sm:gap-4 sm:p-5">
-                    <div
-                      className={
-                        'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ' +
-                        'bg-brand-50 text-brand-600 sm:h-11 sm:w-11'
-                      }
-                    >
-                      <Bot className="h-5 w-5" />
-                    </div>
+      <SectionTitle title={t('accounts.title')} />
+
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="min-w-0 overflow-hidden rounded-lg border border-border bg-card">
+          <PanelBar
+            index="01"
+            title={t('accounts.title')}
+            meta={t('common.unit.items', { count: botAccounts.length })}
+          />
+          {botAccounts.length ? (
+            <div className="divide-y divide-border">
+              {botAccounts.map(account => {
+                const active = bot === account.hash;
+                return (
+                  <div
+                    key={account.hash}
+                    className={cn(
+                      'flex flex-wrap items-center gap-3 px-4 py-3 transition-colors',
+                      active ? 'bg-accent/60' : 'hover:bg-accent/25',
+                    )}
+                  >
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="min-w-0 break-words font-semibold">
-                          {account.platform} · {account.id}
+                        <h3 className="min-w-0 break-words text-sm font-semibold text-foreground">
+                          {translateAccountLabel(account)}
                         </h3>
-                        {bot === account.hash && (
+                        {active && (
                           <span
                             className={
-                              'shrink-0 whitespace-nowrap rounded-full bg-emerald-50 px-2 ' +
-                              'py-0.5 text-[11px] font-medium text-emerald-700 ' +
-                              'dark:bg-emerald-950/60 dark:text-emerald-300'
+                              'shrink-0 whitespace-nowrap rounded-sm border border-primary/40 ' +
+                              'bg-primary/10 px-1.5 py-0.5 font-mono text-[11px] font-medium ' +
+                              'leading-none text-primary'
                             }
                           >
-                            当前账号
+                            {t('accounts.currentBadge')}
                           </span>
                         )}
                       </div>
-                      <p className="mt-1 break-all text-xs text-slate-500">
-                        {account.model || '未指定模型'} · {account.hash}
+                      <p className="mt-1 break-all font-mono text-xs text-muted-foreground">
+                        {account.model || t('shell.account.unspecifiedModel')} · {account.hash}
                       </p>
                     </div>
                     <Button
+                      type="button"
                       size="sm"
                       className="shrink-0"
-                      variant={bot === account.hash ? 'secondary' : 'outline'}
+                      variant={active ? 'secondary' : 'outline'}
                       onClick={() => selectBot(account.hash)}
                     >
-                      {bot === account.hash ? '管理中' : '管理账号'}
+                      {active ? t('accounts.managing') : t('accounts.manage')}
                     </Button>
-                  </CardContent>
-                </Card>
-              ))
+                  </div>
+                );
+              })}
+            </div>
           ) : (
             <Empty
-              title="OlivOS 当前没有机器人账号"
-              detail="请先在 OlivOS 中配置并启动账号。"
+              className="border-0 bg-transparent"
+              title={t('accounts.empty.title')}
+              detail={t('accounts.empty.detail')}
             />
           )}
         </div>
-        <Card className="h-fit min-w-0 border-slate-200 shadow-sm">
-          <CardContent className="p-4 sm:p-5">
-            <div className="flex items-center gap-2">
-              <Crown className="h-5 w-5 shrink-0 text-amber-500" />
-              <h3 className="font-semibold">骰主列表</h3>
-            </div>
-            <p className="mt-2 break-all text-sm text-slate-500">
-              {current && bot !== 'unity'
-                ? `管理 ${current.platform} · ${current.id} 的骰主权限`
-                : '请选择具体账号后管理骰主'}
-            </p>
-            {loading ? (
-              <Busy />
-            ) : bot === 'unity' ? (
-              <Empty title="请选择机器人账号" />
-            ) : (
-              <>
-                <form
-                  className="mt-5 flex gap-2"
-                  onSubmit={event => {
-                    event.preventDefault();
-                    void change('add', newId.trim());
-                  }}
-                >
-                  <Input
-                    className="min-w-0 flex-1"
-                    pattern="[A-Za-z0-9]+"
-                    maxLength={32}
-                    placeholder="输入用户 ID（字母或数字）"
-                    value={newId}
-                    onChange={event => setNewId(event.target.value)}
-                  />
-                  <Button
-                    className="shrink-0"
-                    disabled={busy || !/^[A-Za-z0-9]+$/.test(newId.trim())}
-                  >
-                    <Plus className="h-4 w-4" />
-                    <span className="sr-only">添加骰主</span>
-                  </Button>
-                </form>
-                <div className="mt-5 space-y-2">
-                  {masters.length ? (
-                    masters.map(master => (
-                      <div
-                        key={master.id}
-                        className={
-                          'flex items-center gap-3 rounded-lg border bg-slate-50' + ' px-3 py-2.5'
-                        }
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="break-all text-sm font-medium">{master.id}</div>
-                          <div className="text-xs text-slate-500">{master.platform}</div>
-                        </div>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="shrink-0"
-                          aria-label={`移除骰主 ${master.id}`}
-                          onClick={() => void removeMaster(master.id)}
-                          disabled={busy}
-                        >
-                          <Trash2 className="h-4 w-4 text-rose-500" />
-                        </Button>
-                      </div>
-                    ))
-                  ) : (
-                    <Empty
-                      title="暂无骰主"
-                      detail="输入用户 ID 后添加。"
-                    />
-                  )}
-                </div>
-              </>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-      <Card className="mt-5 border-slate-200 shadow-sm">
-        <CardContent className="p-4 sm:p-5">
-          <div className="flex items-center gap-2">
-            <Link2 className="h-5 w-5 shrink-0 text-brand-600" />
-            <h3 className="font-semibold">账号主从关系</h3>
+
+        <div className="h-fit min-w-0 overflow-hidden rounded-lg border border-border bg-card">
+          <PanelBar
+            index="02"
+            title={t('accounts.masters.title')}
+            meta={
+              bot !== 'unity' && !loading
+                ? t('common.unit.items', { count: masters.length })
+                : undefined
+            }
+          />
+          <div className="break-all border-b border-border bg-bar/40 px-4 py-2 font-mono text-xs text-muted-foreground">
+            {current && bot !== 'unity'
+              ? translateAccountLabel(current)
+              : t('accounts.masters.selectPrompt')}
           </div>
-          <p className="mt-1 text-sm text-slate-500">
-            让从账号复用主账号的数据；停用账号的已保存关系也会显示，并可建立或断开关联。
-          </p>
-          {!relations.available ? (
-            <div className="mt-4 rounded-lg bg-amber-50 p-4 text-sm text-amber-800">
-              加载 OlivaDiceMaster 后可管理账号关系。
-            </div>
+          {loading ? (
+            <Busy />
+          ) : bot === 'unity' ? (
+            <Empty
+              className="border-0 bg-transparent"
+              title={t('accounts.masters.selectEmpty')}
+            />
           ) : (
             <>
-              <div className="mt-5 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
-                <Select
-                  ariaLabel="主账号"
-                  value={masterBot}
-                  onChange={setMasterBot}
-                  placeholder="选择主账号"
-                  options={[{ value: '', label: '选择主账号' }, ...relationOptions]}
-                />
-                <Select
-                  ariaLabel="从账号"
-                  value={slaveBot}
-                  onChange={setSlaveBot}
-                  placeholder="选择从账号"
-                  options={[{ value: '', label: '选择从账号' }, ...relationOptions]}
+              <form
+                className="flex gap-2 border-b border-border p-3"
+                onSubmit={event => {
+                  event.preventDefault();
+                  if (busy || !/^[A-Za-z0-9]+$/.test(newId.trim())) return;
+                  void change('add', newId.trim());
+                }}
+              >
+                <Input
+                  aria-label={t('accounts.masters.inputPlaceholder')}
+                  className="min-w-0 flex-1 font-mono"
+                  pattern="[A-Za-z0-9]+"
+                  maxLength={32}
+                  placeholder={t('accounts.masters.inputPlaceholder')}
+                  value={newId}
+                  onChange={event => setNewId(event.target.value)}
                 />
                 <Button
-                  className="w-full sm:w-auto"
-                  disabled={busy || !masterBot || !slaveBot || masterBot === slaveBot}
-                  onClick={() => void changeRelation('link', slaveBot, masterBot)}
+                  type="submit"
+                  size="icon"
+                  className="h-9 w-9 shrink-0"
+                  disabled={busy || !/^[A-Za-z0-9]+$/.test(newId.trim())}
                 >
-                  <Plus className="mr-2 h-4 w-4" />
-                  建立关联
+                  <Plus className="h-4 w-4" />
+                  <span className="sr-only">{t('accounts.masters.addAria')}</span>
                 </Button>
-              </div>
-              <div className="mt-5 space-y-2">
-                {relations.relations.length ? (
-                  relations.relations.map(item => (
+              </form>
+              {masters.length ? (
+                <div className="divide-y divide-border">
+                  {masters.map(master => (
                     <div
-                      key={`${item.master}:${item.slave}`}
-                      className={
-                        `flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border ` +
-                        `bg-slate-50 px-3.5 py-3 text-sm dark:border-slate-700 ` +
-                        `dark:bg-slate-800/60 sm:px-4`
-                      }
+                      key={master.id}
+                      className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-accent/20"
                     >
-                      <span
-                        className="break-all font-medium"
-                        title={item.master}
-                      >
-                        {relationLabel(item.master, item.masterOnline)}
-                      </span>
-                      {!item.masterOnline && <OfflineBadge />}
-                      <ArrowRelation />
-                      <span
-                        className="break-all font-medium"
-                        title={item.slave}
-                      >
-                        {relationLabel(item.slave, item.slaveOnline)}
-                      </span>
-                      {!item.slaveOnline && <OfflineBadge />}
+                      <div className="min-w-0 flex-1">
+                        <div className="break-all font-mono text-sm font-medium text-foreground">
+                          {master.id}
+                        </div>
+                        <div className="font-mono text-xs text-muted-foreground">
+                          {translateText(master.platform)}
+                        </div>
+                      </div>
                       <Button
-                        size="sm"
+                        type="button"
+                        size="icon"
                         variant="ghost"
-                        className="ml-auto shrink-0 text-rose-600"
+                        className="shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                        aria-label={t('accounts.masters.removeAria', { id: master.id })}
+                        onClick={() => void removeMaster(master.id)}
                         disabled={busy}
-                        onClick={() => void unlink(item.slave)}
                       >
-                        <Unlink2 className="mr-1.5 h-4 w-4" />
-                        断开
+                        <Trash2 className="h-4 w-4" />
                       </Button>
                     </div>
-                  ))
-                ) : (
-                  <Empty title="暂无账号关联" />
-                )}
-              </div>
+                  ))}
+                </div>
+              ) : (
+                <Empty
+                  className="border-0 bg-transparent"
+                  title={t('accounts.masters.emptyTitle')}
+                  detail={t('accounts.masters.emptyDetail')}
+                />
+              )}
             </>
           )}
-        </CardContent>
-      </Card>
-      <Card className="mt-5 border-slate-200 shadow-sm">
-        <CardContent className="p-4 sm:p-5">
-          <h3 className="font-semibold">账号数据迁移</h3>
-          <p className="mt-1 text-sm text-slate-500">
-            目标账号为当前选择的账号；导入前 OlivaDiceMaster 会自动备份目标账号已有数据。
-          </p>
-          {bot === 'unity' ? (
-            <Empty title="请先选择目标账号" />
-          ) : (
-            <div className="mt-5 grid gap-4 sm:gap-5 lg:grid-cols-3">
-              <div className="min-w-0 space-y-3 rounded-xl border bg-slate-50 p-4">
-                <div className="text-sm font-semibold">从其他账号复制</div>
+        </div>
+      </div>
+
+      <div className="mt-3 overflow-hidden rounded-lg border border-border bg-card">
+        <PanelBar
+          index="03"
+          title={t('accounts.relations.title')}
+          meta={
+            relations.available
+              ? t('common.unit.items', { count: relations.relations.length })
+              : undefined
+          }
+        />
+        <div className="border-b border-border bg-bar/40 px-4 py-2 text-xs text-muted-foreground">
+          {t('accounts.relations.hint')}
+        </div>
+        {!relations.available ? (
+          <div className="p-4">
+            <InlineAlert tone="warning">{t('accounts.relations.unavailable')}</InlineAlert>
+          </div>
+        ) : (
+          <>
+            <div className="grid gap-2 border-b border-border p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:p-4">
+              <Select
+                ariaLabel={t('accounts.relations.masterAria')}
+                value={validMasterBot}
+                onChange={setMasterBot}
+                placeholder={t('accounts.relations.masterPlaceholder')}
+                options={[
+                  { value: '', label: t('accounts.relations.masterPlaceholder') },
+                  ...relationOptions,
+                ]}
+              />
+              <Select
+                ariaLabel={t('accounts.relations.slaveAria')}
+                value={validSlaveBot}
+                onChange={setSlaveBot}
+                placeholder={t('accounts.relations.slavePlaceholder')}
+                options={[
+                  { value: '', label: t('accounts.relations.slavePlaceholder') },
+                  ...relationOptions,
+                ]}
+              />
+              <Button
+                type="button"
+                className="w-full sm:w-auto"
+                disabled={
+                  busy || !validMasterBot || !validSlaveBot || validMasterBot === validSlaveBot
+                }
+                onClick={() => void changeRelation('link', validSlaveBot, validMasterBot)}
+              >
+                <Plus className="mr-1.5 h-4 w-4" />
+                {t('accounts.relations.link')}
+              </Button>
+            </div>
+            {relations.relations.length ? (
+              <div className="divide-y divide-border">
+                {relations.relations.map(item => (
+                  <div
+                    key={`${item.master}:${item.slave}`}
+                    className={
+                      'flex flex-wrap items-center gap-x-2.5 gap-y-2 px-4 py-2.5 text-sm ' +
+                      'transition-colors hover:bg-accent/20'
+                    }
+                  >
+                    <span
+                      className="break-all font-medium text-foreground"
+                      title={item.master}
+                    >
+                      {relationLabel(item.master, item.masterOnline)}
+                    </span>
+                    {!item.masterOnline && <OfflineBadge label={t('common.offline')} />}
+                    <ArrowRelation label={t('accounts.relations.arrow')} />
+                    <span
+                      className="break-all font-medium text-foreground"
+                      title={item.slave}
+                    >
+                      {relationLabel(item.slave, item.slaveOnline)}
+                    </span>
+                    {!item.slaveOnline && <OfflineBadge label={t('common.offline')} />}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="ml-auto shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      disabled={busy}
+                      onClick={() => void unlink(item.slave)}
+                    >
+                      <Unlink2 className="mr-1.5 h-3.5 w-3.5" />
+                      {t('accounts.relations.unlink')}
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <Empty
+                className="border-0 bg-transparent"
+                title={t('accounts.relations.empty')}
+              />
+            )}
+          </>
+        )}
+      </div>
+
+      <div className="mt-3 overflow-hidden rounded-lg border border-border bg-card">
+        <PanelBar
+          index="04"
+          title={t('accounts.migration.title')}
+          meta={current && bot !== 'unity' ? translateAccountLabel(current) : undefined}
+        />
+        <div className="border-b border-border bg-bar/40 px-4 py-2 text-xs text-muted-foreground">
+          {t('accounts.migration.hint')}
+        </div>
+        {bot === 'unity' ? (
+          <Empty
+            className="border-0 bg-transparent"
+            title={t('accounts.migration.selectTarget')}
+          />
+        ) : (
+          <div className="grid divide-y divide-border lg:grid-cols-3 lg:divide-x lg:divide-y-0">
+            <div className="flex min-w-0 flex-col justify-between gap-3 p-4">
+              <div className="space-y-3">
+                <div className="text-sm font-semibold text-foreground">
+                  {t('accounts.migration.copyTitle')}
+                </div>
                 <Select
-                  ariaLabel="数据源账号"
-                  value={sourceBot}
+                  ariaLabel={t('accounts.migration.sourceAria')}
+                  value={validSourceBot}
                   onChange={setSourceBot}
-                  placeholder="选择源账号"
+                  placeholder={t('accounts.migration.sourcePlaceholder')}
                   options={[
-                    { value: '', label: '选择源账号' },
-                    ...accounts
-                      .filter(account => account.hash !== 'unity' && account.hash !== bot)
-                      .map(account => ({ value: account.hash, label: account.label })),
+                    { value: '', label: t('accounts.migration.sourcePlaceholder') },
+                    ...copyCandidates.map(account => ({
+                      value: account.hash,
+                      label: translateAccountLabel(account),
+                    })),
                   ]}
                 />
+              </div>
+              <div>
                 <Button
+                  type="button"
                   size="sm"
-                  disabled={busy || !sourceBot || !relations.available}
+                  disabled={busy || !validSourceBot || !relations.available}
                   onClick={() => void copyData()}
                 >
-                  复制到当前账号
+                  {t('accounts.migration.copyAction')}
                 </Button>
               </div>
-              <div className="min-w-0 space-y-3 rounded-xl border bg-slate-50 p-4">
-                <div className="text-sm font-semibold">导出账号压缩包</div>
-                <p className="text-xs text-slate-500">打包当前账号的数据目录供跨平台迁移。</p>
+            </div>
+
+            <div className="flex min-w-0 flex-col justify-between gap-3 p-4">
+              <div className="space-y-1.5">
+                <div className="text-sm font-semibold text-foreground">
+                  {t('accounts.migration.exportTitle')}
+                </div>
+                <div className="break-all font-mono text-xs text-muted-foreground">{bot}</div>
+              </div>
+              <div>
                 <Button
+                  type="button"
                   size="sm"
                   variant="outline"
                   disabled={busy || !relations.available}
                   onClick={() => void exportData()}
                 >
-                  <Download className="mr-2 h-4 w-4" />
-                  下载 ZIP
+                  <Download className="mr-1.5 h-4 w-4" />
+                  {t('accounts.migration.exportAction')}
                 </Button>
               </div>
-              <div className="min-w-0 space-y-3 rounded-xl border bg-slate-50 p-4">
-                <div className="text-sm font-semibold">从压缩包导入</div>
+            </div>
+
+            <div className="flex min-w-0 flex-col justify-between gap-3 p-4">
+              <div className="space-y-2.5">
+                <div className="text-sm font-semibold text-foreground">
+                  {t('accounts.migration.importTitle')}
+                </div>
                 <Input
+                  ref={zipInputRef}
                   type="file"
                   accept=".zip,application/zip"
-                  aria-label="账号压缩包"
-                  className="min-w-0 text-xs file:mr-2 file:text-xs"
+                  aria-label={t('accounts.migration.zipAria')}
+                  className="min-w-0 text-base file:mr-2 file:text-xs sm:text-xs"
                   onChange={event => {
                     const file = event.target.files?.[0] || null;
                     setZipFile(file);
@@ -471,27 +631,49 @@ export function AccountsPage({ token, bot, accounts, selectBot, notify }: Props)
                   }}
                 />
                 <Input
-                  aria-label="压缩包原账号 Hash"
-                  placeholder="压缩包原账号 Hash"
+                  aria-label={t('accounts.migration.sourceHashPlaceholder')}
+                  placeholder={t('accounts.migration.sourceHashPlaceholder')}
+                  className="font-mono text-base sm:text-xs"
                   value={zipSource}
                   onChange={event => setZipSource(event.target.value)}
                 />
+              </div>
+              <div>
                 <Button
+                  type="button"
                   size="sm"
                   disabled={busy || !relations.available || !zipFile || !zipSource}
                   onClick={() => void importData()}
                 >
-                  <Upload className="mr-2 h-4 w-4" />
-                  导入当前账号
+                  <Upload className="mr-1.5 h-4 w-4" />
+                  {t('accounts.migration.importAction')}
                 </Button>
               </div>
             </div>
-          )}
-        </CardContent>
-      </Card>
+          </div>
+        )}
+      </div>
     </>
   );
 }
-function ArrowRelation() {
-  return <span className="shrink-0 whitespace-nowrap text-xs text-slate-400">主 → 从</span>;
+
+function OfflineBadge({ label }: { label: string }) {
+  return (
+    <span
+      className={
+        'shrink-0 whitespace-nowrap rounded-sm border border-border bg-muted px-1.5 py-0.5 ' +
+        'font-mono text-[11px] font-medium leading-none text-muted-foreground'
+      }
+    >
+      {label}
+    </span>
+  );
+}
+
+function ArrowRelation({ label }: { label: string }) {
+  return (
+    <span className="shrink-0 whitespace-nowrap font-mono text-xs text-muted-foreground">
+      {label}
+    </span>
+  );
 }

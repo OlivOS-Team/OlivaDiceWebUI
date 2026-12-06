@@ -1,11 +1,14 @@
 import React from 'react';
-import { DownloadCloud, Files, FolderOpen, Layers3, RotateCcw, Trash2, Upload } from 'lucide-react';
+import { DownloadCloud, Files, FolderOpen, RotateCcw, Trash2, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
+import { cn } from '@/lib/utils';
 import { api, botQuery, uploadFile, type Deck } from '../api';
+import { useI18n } from '../i18n';
+import type { NotifyFunction } from '../notifications';
 import {
   Busy,
   Empty,
+  PanelBar,
   SearchField,
   SectionTitle,
   Select,
@@ -13,7 +16,7 @@ import {
   useConfirm,
 } from '../ui';
 
-type Props = { token: string; bot: string; notify: (message: string, error?: boolean) => void };
+type Props = { token: string; bot: string; notify: NotifyFunction };
 type FileEntry = {
   name: string;
   kind: string;
@@ -29,6 +32,7 @@ type MarketEntry = {
   version: string;
   description: string;
 };
+
 const kindLabel: Record<string, string> = { classic: 'JSON', yaml: 'YAML', excel: 'Excel' };
 const detectKind = (name: string) =>
   /\.json5?$/i.test(name)
@@ -38,7 +42,9 @@ const detectKind = (name: string) =>
       : /\.xlsx?$/i.test(name)
         ? 'excel'
         : '';
+
 export function DecksPage({ token, bot, notify }: Props) {
+  const { t } = useI18n();
   const confirm = useConfirm();
   const [tab, setTab] = React.useState<'loaded' | 'files' | 'market'>('loaded');
   const [decks, setDecks] = React.useState<Deck[]>([]);
@@ -48,25 +54,55 @@ export function DecksPage({ token, bot, notify }: Props) {
   );
   const [groupCount, setGroupCount] = React.useState(0);
   const [folder, setFolder] = React.useState('');
-  const [scope, setScope] = React.useState(bot);
-  const [loading, setLoading] = React.useState(true);
+  const [scopeChoice, setScopeChoice] = React.useState<{ bot: string; scope: string } | null>(null);
+  const [loadingIndex, setLoadingIndex] = React.useState(true);
+  const [loadingFiles, setLoadingFiles] = React.useState(false);
+  const [loadingMarket, setLoadingMarket] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [query, setQuery] = React.useState('');
   const [uploadKind, setUploadKind] = React.useState<'auto' | 'classic' | 'yaml' | 'excel'>('auto');
   const [selected, setSelected] = React.useState('');
   const fileRef = React.useRef<HTMLInputElement>(null);
   const detailRef = React.useRef<HTMLDivElement>(null);
+  const indexSeqRef = React.useRef(0);
+  const filesSeqRef = React.useRef(0);
+  const marketSeqRef = React.useRef(0);
+  const mountedRef = React.useRef(true);
+  const botRef = React.useRef(bot);
+  botRef.current = bot;
+
+  const scope = bot === 'unity' ? 'unity' : scopeChoice?.bot === bot ? scopeChoice.scope : bot;
+  const scopeRef = React.useRef(scope);
+  scopeRef.current = scope;
+  const tabRef = React.useRef(tab);
+  tabRef.current = tab;
+
+  React.useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const setScope = React.useCallback((next: string) => setScopeChoice({ bot, scope: next }), [bot]);
+
+  const scopeName = scope === 'unity' ? t('shell.scope.shortGlobal') : t('shell.scope.account');
+  const deckDisplayName = (name: string) => (name === '内置牌堆' ? t('decks.builtinName') : name);
+
   const selectDeck = (name: string) => {
     setSelected(name);
     scrollIntoViewOnMobile(detailRef.current);
   };
+
   const loadIndex = React.useCallback(async () => {
-    setLoading(true);
+    const seq = ++indexSeqRef.current;
+    setLoadingIndex(true);
     try {
       const result = await api<{ decks: Deck[]; groupCount: number }>(
         `/api/decks${botQuery(bot)}`,
         token,
       );
+      if (seq !== indexSeqRef.current) return;
       const next = result.decks;
       setDecks(next);
       setGroupCount(result.groupCount);
@@ -74,146 +110,237 @@ export function DecksPage({ token, bot, notify }: Props) {
         next.some(item => item.name === current) ? current : next[0]?.name || '',
       );
     } catch (cause) {
-      notify((cause as Error).message, true);
+      if (seq === indexSeqRef.current) {
+        notify((cause as Error).message, { kind: 'error' });
+      }
     } finally {
-      setLoading(false);
+      if (seq === indexSeqRef.current) setLoadingIndex(false);
     }
   }, [bot, token, notify]);
+
   const loadFiles = React.useCallback(
     async (target: string) => {
-      setLoading(true);
+      const seq = ++filesSeqRef.current;
+      setLoadingFiles(true);
       try {
         const [list, location] = await Promise.all([
           api<{ files: FileEntry[] }>(`/api/deck-files${botQuery(target)}`, token),
           api<{ path: string }>(`/api/deck-folder${botQuery(target)}`, token),
         ]);
+        if (seq !== filesSeqRef.current) return;
         setFiles(list.files);
         setFolder(location.path);
       } catch (cause) {
-        notify((cause as Error).message, true);
+        if (seq === filesSeqRef.current) {
+          notify((cause as Error).message, { kind: 'error' });
+        }
       } finally {
-        setLoading(false);
+        if (seq === filesSeqRef.current) setLoadingFiles(false);
       }
     },
     [token, notify],
   );
+
   const loadMarket = React.useCallback(
     async (refresh = false) => {
-      setLoading(true);
+      const seq = ++marketSeqRef.current;
+      setLoadingMarket(true);
       try {
-        setMarket(
-          await api<{ available: boolean; decks: MarketEntry[] }>(
-            `/api/deck-market${refresh ? '?refresh=1' : ''}`,
-            token,
-          ),
+        const next = await api<{ available: boolean; decks: MarketEntry[] }>(
+          `/api/deck-market${refresh ? '?refresh=1' : ''}`,
+          token,
         );
+        if (seq !== marketSeqRef.current) return;
+        setMarket(next);
       } catch (cause) {
-        notify((cause as Error).message, true);
+        if (seq === marketSeqRef.current) {
+          notify((cause as Error).message, { kind: 'error' });
+        }
       } finally {
-        setLoading(false);
+        if (seq === marketSeqRef.current) setLoadingMarket(false);
       }
     },
     [token, notify],
   );
+
   React.useEffect(() => {
-    setScope(bot);
+    setDecks([]);
+    setGroupCount(0);
+    setSelected('');
+    setFiles([]);
+    setFolder('');
     void loadIndex();
+    return () => {
+      indexSeqRef.current += 1;
+    };
   }, [bot, loadIndex]);
+
   React.useEffect(() => {
-    if (tab === 'files') void loadFiles(scope);
-    if (tab === 'market' && !market) void loadMarket();
-  }, [tab, scope, loadFiles, loadMarket]);
+    setFiles([]);
+    setFolder('');
+    filesSeqRef.current += 1;
+    if (tab !== 'files') {
+      setLoadingFiles(false);
+      return;
+    }
+    void loadFiles(scope);
+    return () => {
+      filesSeqRef.current += 1;
+    };
+  }, [tab, scope, bot, loadFiles]);
+
+  React.useEffect(() => {
+    if (tab === 'market' && market === null) {
+      void loadMarket();
+    }
+  }, [tab, market, loadMarket]);
+
+  React.useEffect(
+    () => () => {
+      marketSeqRef.current += 1;
+    },
+    [],
+  );
+
   const reload = async () => {
+    const requestBot = bot;
+    const requestScope = scope;
     setBusy(true);
     try {
-      await api('/api/decks/reload', token, { bot });
-      await loadIndex();
-      if (tab === 'files') await loadFiles(scope);
-      notify('牌堆已从磁盘重新加载');
+      await api('/api/decks/reload', token, { bot: requestBot });
+      notify(t('decks.reloaded'), { kind: 'success' });
+      if (!mountedRef.current || botRef.current !== requestBot) return;
+      const tasks: Promise<unknown>[] = [loadIndex()];
+      if (tabRef.current === 'files' && scopeRef.current === requestScope) {
+        tasks.push(loadFiles(requestScope));
+      }
+      await Promise.all(tasks);
     } catch (cause) {
-      notify((cause as Error).message, true);
+      notify((cause as Error).message, { kind: 'error' });
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
+
   const upload = async (file?: File) => {
     if (!file) return;
+    const requestBot = bot;
+    const requestScope = scope;
     const kind = uploadKind === 'auto' ? detectKind(file.name) : uploadKind;
     if (!kind) {
-      notify('请选择牌堆格式，或使用 JSON、JSON5、YAML、XLSX、XLS 扩展名', true);
+      notify(t('decks.files.invalidKind'), { kind: 'warning' });
+      if (fileRef.current) fileRef.current.value = '';
       return;
     }
     if (
-      !(await confirm(
-        `将 ${file.name} 安装到${scope === 'unity' ? '全局' : '当前账号'}牌堆目录？同名文件会被覆盖。`,
-        { confirmLabel: '安装' },
-      ))
-    )
+      !(await confirm(t('decks.files.installConfirm', { name: file.name, scope: scopeName }), {
+        confirmLabel: t('action.install'),
+      }))
+    ) {
+      if (fileRef.current) fileRef.current.value = '';
       return;
+    }
+    if (!mountedRef.current || botRef.current !== requestBot || scopeRef.current !== requestScope) {
+      if (fileRef.current) fileRef.current.value = '';
+      return;
+    }
     setBusy(true);
     try {
-      const query =
-        `?bot=${encodeURIComponent(scope)}` + `&kind=${kind}&name=${encodeURIComponent(file.name)}`;
-      await uploadFile(`/api/deck-files/upload${query}`, token, file);
-      await loadFiles(scope);
-      await loadIndex();
-      notify('牌堆文件已安装并重新加载');
+      const uploadQuery =
+        `?bot=${encodeURIComponent(requestScope)}` +
+        `&kind=${kind}&name=${encodeURIComponent(file.name)}`;
+      await uploadFile(`/api/deck-files/upload${uploadQuery}`, token, file);
+      notify(t('decks.files.installed'), { kind: 'success' });
+      if (!mountedRef.current || botRef.current !== requestBot) return;
+      const tasks: Promise<unknown>[] = [loadIndex()];
+      if (tabRef.current === 'files' && scopeRef.current === requestScope) {
+        tasks.push(loadFiles(requestScope));
+      }
+      await Promise.all(tasks);
     } catch (cause) {
-      notify((cause as Error).message, true);
+      notify((cause as Error).message, { kind: 'error' });
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
       if (fileRef.current) fileRef.current.value = '';
     }
   };
+
   const remove = async (file: FileEntry) => {
+    const requestBot = bot;
+    const requestScope = scope;
     if (
-      !(await confirm(`删除 ${scope === 'unity' ? '全局' : '当前账号'}牌堆文件「${file.name}」？`, {
-        confirmLabel: '删除',
+      !(await confirm(t('decks.files.deleteConfirm', { scope: scopeName, name: file.name }), {
+        confirmLabel: t('action.delete'),
         destructive: true,
       }))
-    )
+    ) {
       return;
+    }
+    if (!mountedRef.current || botRef.current !== requestBot || scopeRef.current !== requestScope) {
+      return;
+    }
     setBusy(true);
     try {
-      await api('/api/deck-files/delete', token, { bot: scope, kind: file.kind, name: file.name });
-      await loadFiles(scope);
-      await loadIndex();
-      notify('牌堆文件已删除');
+      await api('/api/deck-files/delete', token, {
+        bot: requestScope,
+        kind: file.kind,
+        name: file.name,
+      });
+      notify(t('decks.files.deleted'), { kind: 'success' });
+      if (!mountedRef.current || botRef.current !== requestBot) return;
+      const tasks: Promise<unknown>[] = [loadIndex()];
+      if (tabRef.current === 'files' && scopeRef.current === requestScope) {
+        tasks.push(loadFiles(requestScope));
+      }
+      await Promise.all(tasks);
     } catch (cause) {
-      notify((cause as Error).message, true);
+      notify((cause as Error).message, { kind: 'error' });
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
+
   const installMarket = async (entry: MarketEntry) => {
+    const requestBot = bot;
+    const requestScope = scope;
     if (
-      !(await confirm(
-        `将市场牌堆「${entry.name}」安装到${scope === 'unity' ? '全局' : '当前账号'}？`,
-        { confirmLabel: '安装' },
-      ))
-    )
+      !(await confirm(t('decks.market.installConfirm', { name: entry.name, scope: scopeName }), {
+        confirmLabel: t('action.install'),
+      }))
+    ) {
       return;
+    }
+    if (!mountedRef.current || botRef.current !== requestBot || scopeRef.current !== requestScope) {
+      return;
+    }
     setBusy(true);
     try {
       const result = await api<{ groups?: string[] }>('/api/deck-market/install', token, {
-        bot: scope,
+        bot: requestScope,
         kind: entry.kind,
         name: entry.name,
       });
-      await loadIndex();
+      notify(
+        result.groups?.length
+          ? t('decks.market.installedWithGroups', { count: result.groups.length })
+          : t('decks.market.installed'),
+        { kind: 'success' },
+      );
+      if (!mountedRef.current || botRef.current !== requestBot) return;
       setTab('loaded');
       setQuery('');
-      notify(
-        `市场牌堆已安装并加载${result.groups?.length ? ` ${result.groups.length} 个分组` : ''}`,
-      );
+      await loadIndex();
     } catch (cause) {
-      notify((cause as Error).message, true);
+      notify((cause as Error).message, { kind: 'error' });
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
+
   const filtered = decks.filter(deck =>
-    `${deck.name} ${deck.groups.join(' ')}`.toLowerCase().includes(query.toLowerCase()),
+    `${deck.name} ${deckDisplayName(deck.name)} ${deck.groups.join(' ')}`
+      .toLowerCase()
+      .includes(query.toLowerCase()),
   );
   const active = decks.find(deck => deck.name === selected);
   const marketFiltered = (market?.decks || []).filter(entry =>
@@ -221,178 +348,210 @@ export function DecksPage({ token, bot, notify }: Props) {
       .toLowerCase()
       .includes(query.toLowerCase()),
   );
+
   return (
     <>
       <SectionTitle
-        eyebrow="DECK MANAGEMENT"
-        title="牌堆管理"
-        description="管理运行中的牌堆、本地文件与 Extiverse 牌堆市场。"
+        title={t('decks.title')}
         action={
           <Button
+            type="button"
             size="sm"
             variant="outline"
             onClick={() => void reload()}
             disabled={busy}
           >
-            <RotateCcw className={`mr-2 h-4 w-4 ${busy ? 'animate-spin' : ''}`} />
-            重新加载牌堆
+            <RotateCcw className={cn('mr-1.5 h-3.5 w-3.5', busy && 'animate-spin')} />
+            {t('decks.reload')}
           </Button>
         }
       />
-      <div className="mb-5 flex flex-wrap gap-2 border-b pb-3">
+
+      <div
+        role="tablist"
+        className="mb-4 flex overflow-x-auto overflow-y-hidden border-b border-border"
+      >
         {(
           [
-            ['loaded', '已加载'],
-            ['files', '本地文件'],
-            ['market', '牌堆市场'],
+            ['loaded', t('decks.tab.loaded')],
+            ['files', t('decks.tab.files')],
+            ['market', t('decks.tab.market')],
           ] as const
-        ).map(([id, label]) => (
-          <button
-            key={id}
-            onClick={() => {
-              setTab(id);
-              setQuery('');
-            }}
-            className={`rounded-lg px-4 py-2 text-sm font-medium ${
-              tab === id ? 'bg-brand-50 text-brand-700' : 'text-slate-500 hover:bg-slate-50'
-            }`}
-          >
-            {label}
-          </button>
-        ))}
+        ).map(([id, label]) => {
+          const activeTab = tab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={activeTab}
+              onClick={() => {
+                setTab(id);
+                setQuery('');
+              }}
+              className={cn(
+                'shrink-0 whitespace-nowrap border-b-2 px-4 py-2 text-sm transition-colors ' +
+                  'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset ' +
+                  'focus-visible:ring-ring',
+                activeTab
+                  ? 'border-b-primary bg-card font-medium text-foreground'
+                  : 'border-b-transparent text-muted-foreground hover:bg-card/60 hover:text-foreground',
+              )}
+            >
+              {label}
+            </button>
+          );
+        })}
       </div>
+
       {tab !== 'loaded' && (
         <div className="mb-4 flex flex-wrap items-center gap-2">
-          <span className="text-sm text-slate-500">操作范围</span>
+          <span className="text-xs font-medium text-muted-foreground">
+            {t('decks.scope.label')}
+          </span>
           {bot === 'unity' ? (
-            <span className="rounded-md border bg-white px-3 py-2 text-sm">全局</span>
+            <span className="inline-flex h-8 items-center rounded-sm border border-border bg-card px-3 font-mono text-xs font-medium text-foreground">
+              {t('shell.scope.shortGlobal')}
+            </span>
           ) : (
             <Select
-              ariaLabel="牌堆操作范围"
+              ariaLabel={t('decks.scope.aria')}
               value={scope}
               onChange={setScope}
-              className="w-40"
-              size="md"
+              className="w-44"
+              size="sm"
               options={[
-                { value: bot, label: '当前账号' },
-                { value: 'unity', label: '全局' },
+                { value: bot, label: t('shell.scope.account') },
+                { value: 'unity', label: t('shell.scope.shortGlobal') },
               ]}
             />
           )}
         </div>
       )}
+
       {tab === 'loaded' &&
-        (loading ? (
+        (loadingIndex ? (
           <Busy />
         ) : (
           <>
-            <div className="mb-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+            <div className="mb-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
               <SearchField
                 value={query}
                 onChange={setQuery}
-                placeholder="搜索牌堆或分组"
+                placeholder={t('decks.loaded.searchPlaceholder')}
               />
-              <div
-                className={
-                  'flex items-center rounded-lg border bg-white px-4 py-2 text-sm ' +
-                  'text-slate-600'
-                }
-              >
-                已加载 {groupCount} 个分组 · {decks.length} 个来源
+              <div className="flex items-center rounded-sm border border-border bg-bar/50 px-3 py-2 font-mono text-xs tabular-nums text-muted-foreground">
+                {t('decks.loaded.summary', { groups: groupCount, sources: decks.length })}
               </div>
             </div>
-            <div className="grid gap-4 lg:min-h-[500px] lg:grid-cols-[320px_minmax(0,1fr)]">
-              <Card className="min-w-0 overflow-hidden border-slate-200 shadow-sm">
-                <div className="max-h-[280px] overflow-y-auto p-2 sm:max-h-[360px] lg:max-h-[620px]">
+            <div className="grid gap-3 lg:min-h-[500px] lg:grid-cols-[300px_minmax(0,1fr)]">
+              <div className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-card">
+                <PanelBar
+                  index="01"
+                  title={t('decks.tab.loaded')}
+                  meta={
+                    <span className="font-mono tabular-nums">
+                      {filtered.length} / {decks.length}
+                    </span>
+                  }
+                />
+                <div className="max-h-[280px] flex-1 divide-y divide-border overflow-y-auto sm:max-h-[360px] lg:max-h-[620px]">
                   {filtered.length ? (
-                    filtered.map(deck => (
-                      <button
-                        key={deck.name}
-                        onClick={() => selectDeck(deck.name)}
-                        className={
-                          `mb-1 flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left ` +
-                          `${
-                            selected === deck.name
-                              ? 'bg-brand-50 text-brand-800 ring-1 ring-brand-200'
-                              : 'hover:bg-slate-50'
-                          }`
-                        }
-                      >
-                        <Files className="h-4 w-4 shrink-0 text-brand-500" />
-                        <span className="min-w-0 flex-1 truncate text-sm font-medium">
-                          {deck.name}
-                        </span>
-                        <span className="shrink-0 text-xs text-slate-400">{deck.count}</span>
-                      </button>
-                    ))
+                    filtered.map(deck => {
+                      const isSelected = selected === deck.name;
+                      return (
+                        <button
+                          key={deck.name}
+                          type="button"
+                          onClick={() => selectDeck(deck.name)}
+                          className={cn(
+                            'flex w-full items-center gap-2.5 px-3 py-2.5 text-left ' +
+                              'transition-colors focus-visible:outline-none focus-visible:ring-1 ' +
+                              'focus-visible:ring-inset focus-visible:ring-ring',
+                            isSelected
+                              ? 'bg-accent/60 text-foreground'
+                              : 'text-foreground hover:bg-muted/50',
+                          )}
+                        >
+                          <Files
+                            className={cn(
+                              'h-3.5 w-3.5 shrink-0',
+                              isSelected ? 'text-primary' : 'text-muted-foreground',
+                            )}
+                          />
+                          <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                            {deckDisplayName(deck.name)}
+                          </span>
+                          <span className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
+                            {deck.count}
+                          </span>
+                        </button>
+                      );
+                    })
                   ) : (
-                    <Empty title="没有匹配的牌堆" />
+                    <Empty
+                      className="border-0 bg-transparent"
+                      title={t('decks.loaded.emptySearch')}
+                    />
                   )}
                 </div>
-              </Card>
-              <Card
+              </div>
+              <div
                 ref={detailRef}
-                className="min-w-0 scroll-mt-28 border-slate-200 shadow-sm"
+                className="flex min-w-0 scroll-mt-28 flex-col overflow-hidden rounded-lg border border-border bg-card"
               >
-                <CardContent className="p-4 sm:p-5 md:p-7">
+                <PanelBar
+                  index="02"
+                  title={active ? deckDisplayName(active.name) : t('decks.loaded.groupsTitle')}
+                  meta={active ? t('decks.loaded.groupCount', { count: active.count }) : undefined}
+                />
+                <div className="flex-1 p-4 sm:p-5">
                   {active ? (
                     <>
-                      <div className="flex items-start gap-3">
-                        <div
-                          className={
-                            'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ' +
-                            'bg-brand-50 text-brand-600'
-                          }
-                        >
-                          <Layers3 className="h-5 w-5" />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <h3 className="break-all text-lg font-semibold sm:text-xl">
-                            {active.name}
-                          </h3>
-                          <p className="mt-1 text-sm text-slate-500">{active.count} 个可抽取分组</p>
-                        </div>
+                      <div className="mb-3 text-xs font-medium text-muted-foreground">
+                        {t('decks.loaded.groupsTitle')}
                       </div>
-                      <div className="mt-7 border-t pt-5">
-                        <div className="mb-3 text-sm font-medium">分组列表</div>
-                        {active.groups.length ? (
-                          <div className="flex flex-wrap gap-2">
-                            {active.groups.map(group => (
-                              <span
-                                key={group}
-                                className={
-                                  'break-all rounded-md border bg-slate-50 px-3 py-1.5 text-sm ' +
-                                  'text-slate-700'
-                                }
-                              >
-                                {group}
-                              </span>
-                            ))}
-                          </div>
-                        ) : (
-                          <Empty title="此牌堆没有可显示的分组" />
-                        )}
-                      </div>
+                      {active.groups.length ? (
+                        <div className="flex flex-wrap gap-1.5">
+                          {active.groups.map(group => (
+                            <span
+                              key={group}
+                              className="break-all rounded-sm border border-border bg-muted/50 px-2.5 py-1 font-mono text-xs text-foreground"
+                            >
+                              {group}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <Empty
+                          className="border-0 bg-transparent"
+                          title={t('decks.loaded.noGroups')}
+                        />
+                      )}
                     </>
                   ) : (
-                    <Empty title="选择左侧牌堆" />
+                    <Empty
+                      className="border-0 bg-transparent"
+                      title={t('decks.loaded.selectEmpty')}
+                    />
                   )}
-                </CardContent>
-              </Card>
+                </div>
+              </div>
             </div>
           </>
         ))}
+
       {tab === 'files' &&
-        (loading ? (
+        (loadingFiles ? (
           <Busy />
         ) : (
           <>
-            <div className="mb-4 rounded-lg border bg-white p-4 text-sm">
-              <div className="flex items-center gap-2 font-medium">
-                <FolderOpen className="h-4 w-4 shrink-0 text-brand-600" />
-                服务器目录
-              </div>
-              <code className="mt-1 block break-all text-xs text-slate-500">{folder}</code>
+            <div className="mb-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-sm border border-border bg-bar/50 px-3 py-2 text-xs">
+              <span className="inline-flex shrink-0 items-center gap-1.5 font-medium text-muted-foreground">
+                <FolderOpen className="h-3.5 w-3.5 text-primary" />
+                {t('decks.files.folder')}
+              </span>
+              <code className="min-w-0 break-all font-mono text-xs text-foreground">{folder}</code>
             </div>
             <div className="mb-4 flex flex-wrap items-center gap-2">
               <input
@@ -403,144 +562,165 @@ export function DecksPage({ token, bot, notify }: Props) {
                 onChange={event => void upload(event.target.files?.[0])}
               />
               <Select
-                ariaLabel="上传牌堆格式"
+                ariaLabel={t('decks.files.kindAria')}
                 value={uploadKind}
                 onChange={value => setUploadKind(value as typeof uploadKind)}
-                className="w-full sm:w-44"
+                size="sm"
+                className="w-full sm:w-48"
                 options={[
-                  { value: 'auto', label: '自动识别格式' },
-                  { value: 'classic', label: 'JSON / JSON5' },
-                  { value: 'yaml', label: 'YAML（含无扩展名）' },
-                  { value: 'excel', label: 'Excel' },
+                  { value: 'auto', label: t('decks.files.kindAuto') },
+                  { value: 'classic', label: t('decks.files.kindClassic') },
+                  { value: 'yaml', label: t('decks.files.kindYaml') },
+                  { value: 'excel', label: t('decks.files.kindExcel') },
                 ]}
               />
               <Button
+                type="button"
                 size="sm"
                 onClick={() => fileRef.current?.click()}
                 disabled={busy}
               >
-                <Upload className="mr-2 h-4 w-4" />
-                安装本地牌堆
+                <Upload className="mr-1.5 h-3.5 w-3.5" />
+                {t('decks.files.install')}
               </Button>
               <Button
+                type="button"
                 size="sm"
                 variant="outline"
                 onClick={() => void loadFiles(scope)}
+                disabled={busy}
               >
-                <RotateCcw className="mr-2 h-4 w-4" />
-                刷新文件列表
+                <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                {t('decks.files.refresh')}
               </Button>
             </div>
             {files.length ? (
-              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+              <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
                 {files.map(file => (
-                  <Card
+                  <div
                     key={`${file.kind}:${file.name}`}
-                    className="min-w-0 border-slate-200 shadow-sm"
+                    className="flex min-w-0 items-start gap-3 rounded-lg border border-border bg-card p-3.5"
                   >
-                    <CardContent className="flex items-start gap-3 p-4">
-                      <Files className="mt-1 h-5 w-5 shrink-0 text-brand-600" />
-                      <div className="min-w-0 flex-1">
-                        <div className="break-all text-sm font-medium">{file.name}</div>
-                        <div className="mt-1 text-xs text-slate-500">
-                          {kindLabel[file.kind]} · {(file.size / 1024).toFixed(1)} KiB
-                        </div>
-                        <div
-                          className={`mt-2 text-xs font-medium ${
-                            file.loaded
-                              ? 'text-emerald-600 dark:text-emerald-300'
-                              : 'text-amber-700 dark:text-amber-300'
-                          }`}
-                        >
-                          {file.loaded
-                            ? `Core 已加载 · ${file.groupCount} 个分组`
-                            : '文件已存在，但 Core 未加载'}
-                        </div>
+                    <Files className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                    <div className="min-w-0 flex-1">
+                      <div className="break-all font-mono text-sm font-medium text-foreground">
+                        {file.name}
                       </div>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="shrink-0"
-                        aria-label={`删除 ${file.name}`}
-                        disabled={busy}
-                        onClick={() => void remove(file)}
+                      <div className="mt-1 font-mono text-xs tabular-nums text-muted-foreground">
+                        {kindLabel[file.kind] || file.kind} · {(file.size / 1024).toFixed(1)} KiB
+                      </div>
+                      <div
+                        className="mt-2 font-mono text-xs font-medium tabular-nums"
+                        style={{
+                          color: file.loaded
+                            ? 'hsl(var(--status-success))'
+                            : 'hsl(var(--status-warning))',
+                        }}
                       >
-                        <Trash2 className="h-4 w-4 text-rose-500" />
-                      </Button>
-                    </CardContent>
-                  </Card>
+                        {file.loaded
+                          ? t('decks.files.loadedStatus', { count: file.groupCount })
+                          : t('decks.files.unloadedStatus')}
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      aria-label={t('decks.files.deleteAria', { name: file.name })}
+                      disabled={busy}
+                      onClick={() => void remove(file)}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
                 ))}
               </div>
             ) : (
               <Empty
-                title="此范围没有本地牌堆文件"
-                detail="可以安装 JSON、YAML 或 Excel 牌堆。"
+                title={t('decks.files.emptyTitle')}
+                detail={t('decks.files.emptyDetail')}
               />
             )}
           </>
         ))}
+
       {tab === 'market' &&
-        (loading ? (
+        (loadingMarket ? (
           <Busy />
         ) : !market?.available ? (
           <Empty
-            title="未加载 OlivaDiceOdyssey"
-            detail="牌堆市场依赖 OlivaDiceOdyssey 插件。"
+            title={t('decks.market.unavailableTitle')}
+            detail={t('decks.market.unavailableDetail')}
           />
         ) : (
           <>
-            <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center">
               <div className="min-w-0 flex-1">
                 <SearchField
                   value={query}
                   onChange={setQuery}
-                  placeholder="搜索牌堆名、作者或描述"
+                  placeholder={t('decks.market.searchPlaceholder')}
                 />
               </div>
               <Button
+                type="button"
                 variant="outline"
                 className="shrink-0 self-start sm:self-auto"
                 onClick={() => void loadMarket(true)}
+                disabled={busy}
               >
-                <RotateCcw className="mr-2 h-4 w-4" />
-                刷新市场
+                <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                {t('decks.market.refresh')}
               </Button>
             </div>
             {marketFiltered.length ? (
-              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                {marketFiltered.slice(0, 200).map(entry => (
-                  <Card
-                    key={`${entry.kind}:${entry.name}`}
-                    className="min-w-0 border-slate-200 shadow-sm"
-                  >
-                    <CardContent className="p-4 sm:p-5">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0 flex-1">
-                          <div className="break-all font-semibold">{entry.name}</div>
-                          <div className="mt-1 text-xs text-slate-500">
-                            {kindLabel[entry.kind]} · {entry.author} · {entry.version}
+              <>
+                <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+                  {marketFiltered.slice(0, 200).map(entry => (
+                    <div
+                      key={`${entry.kind}:${entry.name}`}
+                      className="flex min-w-0 flex-col justify-between rounded-lg border border-border bg-card p-4"
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <div className="break-all text-sm font-semibold text-foreground">
+                              {entry.name}
+                            </div>
+                            <div className="mt-1 break-words font-mono text-xs tabular-nums text-muted-foreground">
+                              {kindLabel[entry.kind] || entry.kind} · {entry.author} ·{' '}
+                              {entry.version}
+                            </div>
                           </div>
+                          <DownloadCloud className="h-4 w-4 shrink-0 text-primary" />
                         </div>
-                        <DownloadCloud className="h-5 w-5 shrink-0 text-brand-500" />
+                        <p className="mt-2.5 line-clamp-3 min-h-12 break-words text-xs leading-5 text-muted-foreground sm:text-sm">
+                          {entry.description}
+                        </p>
                       </div>
-                      <p className="mt-3 line-clamp-3 min-h-12 break-words text-sm text-slate-600">
-                        {entry.description}
-                      </p>
-                      <Button
-                        className="mt-4"
-                        size="sm"
-                        variant="outline"
-                        disabled={busy}
-                        onClick={() => void installMarket(entry)}
-                      >
-                        安装到{scope === 'unity' ? '全局' : '当前账号'}
-                      </Button>
-                    </CardContent>
-                  </Card>
-                ))}
-              </div>
+                      <div className="mt-3 border-t border-border pt-3">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => void installMarket(entry)}
+                        >
+                          {t('decks.market.installTo', { scope: scopeName })}
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                {marketFiltered.length > 200 && (
+                  <div className="mt-2 rounded-sm border border-border bg-bar/40 px-3 py-2 text-center font-mono text-xs tabular-nums text-muted-foreground">
+                    200 / {marketFiltered.length}
+                  </div>
+                )}
+              </>
             ) : (
-              <Empty title="没有匹配的市场牌堆" />
+              <Empty title={t('decks.market.empty')} />
             )}
           </>
         ))}

@@ -4,58 +4,61 @@
 
 @layer base {
   :root {
-    /* ── shadcn/ui CSS Variables ──────────────────────── */
-    --background: 210 40% 96.1%;
-    --foreground: 222.2 84% 4.9%;
+    --background: 214 20% 95%;
+    --foreground: 222 47% 11%;
     --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
+    --card-foreground: 222 47% 11%;
+    --bar: 214 22% 91%;
+    --bar-foreground: 222 47% 11%;
     --popover: 0 0% 100%;
-    --popover-foreground: 222.2 84% 4.9%;
-    --primary: 201 100% 36%; /* dark logo blue, readable with white text */
+    --popover-foreground: 222 47% 11%;
+    --primary: 199 100% 38%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 210 40% 96.1%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
-    --accent: 210 40% 96.1%;
-    --accent-foreground: 222.2 47.4% 11.2%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 199 100% 46%; /* logo blue #00a0e9 */
-    --radius: 0.5rem;
+    --secondary: 214 22% 91%;
+    --secondary-foreground: 222 47% 11%;
+    --muted: 214 20% 93%;
+    --muted-foreground: 215 16% 42%;
+    --accent: 201 65% 93%;
+    --accent-foreground: 201 90% 24%;
+    --destructive: 0 74% 46%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 214 20% 80%;
+    --input: 214 20% 76%;
+    --ring: 199 100% 46%;
+    --radius: 3px;
+    --status-info: 199 100% 38%;
+    --status-success: 152 68% 30%;
+    --status-warning: 35 86% 38%;
+    --status-error: 0 74% 46%;
   }
 
   .dark {
-    /* Main canvas stays lighter than navigation and cards. */
-    --background: 217.2 25% 16%;
-    --foreground: 210 40% 98%;
-    --card: 222.2 47.4% 8%;
-    --card-foreground: 210 40% 98%;
-    --popover: 222.2 47.4% 8%;
-    --popover-foreground: 210 40% 98%;
-    --primary: 199 100% 61%;
-    --primary-foreground: 222.2 47.4% 11.2%;
-    --secondary: 217.2 32.6% 17.5%;
-    --secondary-foreground: 210 40% 98%;
-    --muted: 217.2 24% 21%;
-    --muted-foreground: 215 20.2% 65.1%;
-    --accent: 215 25% 24%;
-    --accent-foreground: 210 40% 98%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 215 22% 27%;
-    --input: 215 22% 27%;
-    --ring: 199 100% 61%;
+    --background: 220 26% 7%;
+    --foreground: 210 25% 93%;
+    --card: 220 23% 11%;
+    --card-foreground: 210 25% 93%;
+    --bar: 220 21% 14%;
+    --bar-foreground: 210 25% 93%;
+    --popover: 220 23% 12%;
+    --popover-foreground: 210 25% 93%;
+    --primary: 199 95% 54%;
+    --primary-foreground: 222 47% 9%;
+    --secondary: 220 20% 16%;
+    --secondary-foreground: 210 25% 93%;
+    --muted: 220 19% 15%;
+    --muted-foreground: 215 16% 65%;
+    --accent: 202 45% 18%;
+    --accent-foreground: 199 90% 82%;
+    --destructive: 0 72% 48%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 217 19% 23%;
+    --input: 217 19% 26%;
+    --ring: 199 95% 54%;
+    --status-info: 199 95% 54%;
+    --status-success: 145 64% 62%;
+    --status-warning: 38 92% 62%;
+    --status-error: 0 85% 72%;
   }
-}
-
-.banner-shadow {
-  box-shadow: 0 14px 32px rgb(14 116 144 / 0.18);
-}
-.dark .banner-shadow {
-  box-shadow: 0 14px 32px rgb(0 0 0 / 0.38);
 }
 
 @layer base {
@@ -88,7 +91,7 @@
   }
 
   ::-webkit-scrollbar-thumb {
-    @apply rounded-full bg-muted-foreground/30;
+    @apply rounded-sm bg-muted-foreground/30;
   }
 
   ::-webkit-scrollbar-thumb:hover {
@@ -96,198 +99,25 @@
   }
 }
 
-/* ── Responsive tables → card mode on narrow screens ─────────────
-   Add class "rt" to a table and data-label="列名" to its cells:
-   below 640px the table renders as stacked cards (one card per row,
-   each cell a "label · value" line). No JS, no second render path. */
-@media (max-width: 639.9px) {
-  table.rt {
-    display: block;
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
   }
-  table.rt thead {
-    display: none;
-  }
-  table.rt tbody {
-    display: block;
-  }
-  table.rt tr {
-    display: block;
-    border: 1px solid hsl(var(--border));
-    border-radius: calc(var(--radius) - 2px);
-    background: hsl(var(--card));
-    padding: 0.25rem 0;
-    margin: 0.5rem 0.125rem;
-  }
-  table.rt td {
-    display: flex;
-    align-items: center;
-    justify-content: flex-start; /* 标签+内容都靠左，别左右两端拉扯 */
-    gap: 0.5rem;
-    width: 100%;
-    max-width: none; /* 覆盖表格模式的 max-w-0 截断列 */
-    padding: 0.3rem 0.75rem;
-    text-align: left;
-    white-space: normal;
-    min-width: 0;
-    overflow: hidden;
-  }
-  table.rt td > * {
-    min-width: 0;
-  }
-  table.rt td[data-label]::before {
-    content: attr(data-label);
-    flex-shrink: 0;
-    font-weight: 500;
-    color: hsl(var(--muted-foreground));
-  }
-  /* 无标签单元格＝操作按钮区，靠右 */
-  table.rt td:not([data-label]) {
-    justify-content: flex-end;
-  }
-  table.rt td:last-child {
-    flex-wrap: wrap;
-  }
-  table.rt td:last-child > .flex,
-  table.rt td:last-child > .inline-flex {
-    flex-wrap: wrap;
-  }
-  table.rt td:empty {
-    display: none;
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 
-/* ── Global settings search target feedback ──────────────────── */
-.settings-search-highlight {
-  scroll-margin-block: 4rem;
-  animation: settings-search-focus 2.6s ease-out;
-}
-@keyframes settings-search-focus {
-  0% {
-    outline: 2px solid hsl(var(--primary) / 0.85);
-    outline-offset: 2px;
-    box-shadow: 0 0 0 0 hsl(var(--primary) / 0.35);
-  }
-  28% {
-    outline: 2px solid hsl(var(--primary) / 0.55);
-    outline-offset: 3px;
-    box-shadow: 0 0 0 10px hsl(var(--primary) / 0.08);
-  }
-  100% {
-    outline: 2px solid transparent;
-    outline-offset: 6px;
-    box-shadow: 0 0 0 16px transparent;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .settings-search-highlight {
-    animation: none;
-    outline: 2px solid hsl(var(--primary) / 0.7);
-    outline-offset: 3px;
-  }
-}
-/* ── Login page animated background ─────────────────────────────
-   Cheap by design: pre-blurred radial gradients drifting with
-   transform-only keyframes (GPU-composited; no filter/blur animation,
-   no repaint). Honors prefers-reduced-motion. */
-.login-orb {
-  position: absolute;
-  width: 55vmax;
-  height: 55vmax;
-  border-radius: 9999px;
-  pointer-events: none;
-  will-change: transform;
-}
-.login-orb-a {
-  background: radial-gradient(circle at center, hsl(var(--primary) / 0.16) 0%, transparent 62%);
-  top: -18vmax;
-  left: -12vmax;
-  animation: login-drift-a 26s ease-in-out infinite alternate;
-}
-.login-orb-b {
-  background: radial-gradient(circle at center, hsl(258 84% 58% / 0.12) 0%, transparent 62%);
-  bottom: -22vmax;
-  right: -14vmax;
-  animation: login-drift-b 32s ease-in-out infinite alternate;
-}
-@keyframes login-drift-a {
-  from {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  to {
-    transform: translate3d(9vmax, 6vmax, 0) scale(1.12);
-  }
-}
-@keyframes login-drift-b {
-  from {
-    transform: translate3d(0, 0, 0) scale(1.08);
-  }
-  to {
-    transform: translate3d(-8vmax, -5vmax, 0) scale(1);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .login-orb-a,
-  .login-orb-b {
-    animation: none;
-  }
+.animate-toast-in {
+  animation: toast-in 160ms ease-out both;
 }
 
-/* Legacy page utilities are kept for the shared frontend. These dark-mode
-   mappings let both the embedded and standalone builds use the same markup. */
-.dark .bg-white {
-  background-color: hsl(var(--card));
-}
-.dark .bg-white\/95 {
-  background-color: hsl(var(--card) / 0.95);
-}
-.dark .bg-slate-50,
-.dark .bg-slate-50\/60,
-.dark .bg-slate-100,
-.dark .bg-slate-200 {
-  background-color: hsl(var(--muted));
-}
-.dark .hover\:bg-slate-50:hover {
-  background-color: hsl(var(--muted));
-}
-.dark .text-slate-900,
-.dark .text-slate-800,
-.dark .text-slate-700 {
-  color: hsl(var(--foreground));
-}
-.dark .text-slate-600,
-.dark .text-slate-500,
-.dark .text-slate-400,
-.dark .text-slate-300 {
-  color: hsl(var(--muted-foreground));
-}
-.dark .hover\:text-slate-900:hover {
-  color: hsl(var(--foreground));
-}
-.dark .border-slate-100,
-.dark .border-slate-200 {
-  border-color: hsl(var(--border));
-}
-.dark .bg-brand-50,
-.dark .bg-brand-50\/60 {
-  background-color: rgb(8 47 73 / 0.55);
-}
-.dark .text-brand-900,
-.dark .text-brand-800,
-.dark .text-brand-700 {
-  color: rgb(186 230 253);
-}
-.dark .border-brand-100,
-.dark .border-brand-200 {
-  border-color: rgb(7 89 133 / 0.75);
-}
-.dark .bg-amber-50 {
-  background-color: rgb(69 26 3 / 0.55);
-}
-.dark .text-amber-900 {
-  color: rgb(253 230 138);
-}
-.dark .border-amber-200 {
-  border-color: rgb(146 64 14);
+@media (prefers-reduced-motion: reduce) {
+  .animate-toast-in {
+    animation: none;
+  }
 }
 
 /* Syntax overlay. Highlight colour only — never font-weight/letter-spacing —
@@ -307,7 +137,7 @@
   padding: 0.5rem 0.75rem;
   border-width: 1px;
   border-style: solid;
-  border-radius: calc(var(--radius) - 2px);
+  border-radius: 2px;
   font-family:
     'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 0.875rem;
@@ -381,19 +211,14 @@
 }
 .syntax-editor::placeholder,
 .chance-editor::placeholder {
-  color: rgb(148 163 184);
-  -webkit-text-fill-color: rgb(148 163 184);
+  color: hsl(var(--muted-foreground));
+  -webkit-text-fill-color: hsl(var(--muted-foreground));
 }
 .syntax-editor::selection,
 .chance-editor::selection {
   color: transparent;
-  background: rgb(14 165 233 / 0.28);
+  background: hsl(var(--primary) / 0.28);
   -webkit-text-fill-color: transparent;
-}
-.dark .syntax-editor::placeholder,
-.dark .chance-editor::placeholder {
-  color: rgb(148 163 184);
-  -webkit-text-fill-color: rgb(148 163 184);
 }
 .chance-highlight .cc-text {
   color: hsl(var(--foreground));

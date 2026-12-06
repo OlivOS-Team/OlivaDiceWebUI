@@ -1,10 +1,11 @@
 import React from 'react';
-import { Save } from 'lucide-react';
+import { RotateCcw, Save } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { api } from '../api';
-import { Busy, SectionTitle } from '../ui';
+import { useI18n } from '../i18n';
+import type { NotifyFunction } from '../notifications';
+import { Busy, InlineAlert, PanelBar, SectionTitle } from '../ui';
 
 type Network = { bind: string; port: number; publicOrigin: string };
 type NetworkState = {
@@ -17,15 +18,17 @@ type NetworkState = {
 type Draft = { bind: string; port: string; publicOrigin: string };
 type Props = {
   token: string;
-  notify: (message: string, error?: boolean) => void;
+  notify: NotifyFunction;
   onDirtyChange: (dirty: boolean) => void;
 };
+
 const toDraft = (value: Network): Draft => ({ ...value, port: String(value.port) });
 const address = (value: Network) =>
   value.publicOrigin ||
   `http://${value.bind === '0.0.0.0' ? '127.0.0.1' : value.bind}:${value.port}`;
 
 export function ServerPage({ token, notify, onDirtyChange }: Props) {
+  const { t, translateText } = useI18n();
   const [state, setState] = React.useState<NetworkState | null>(null);
   const [draft, setDraft] = React.useState<Draft>({
     bind: '127.0.0.1',
@@ -33,79 +36,134 @@ export function ServerPage({ token, notify, onDirtyChange }: Props) {
     publicOrigin: '',
   });
   const [loading, setLoading] = React.useState(true);
+  const [loadError, setLoadError] = React.useState('');
+  const [reloadKey, setReloadKey] = React.useState(0);
   const [busy, setBusy] = React.useState(false);
+  const mountedRef = React.useRef(true);
+
+  React.useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const changed = Boolean(state && JSON.stringify(draft) !== JSON.stringify(toDraft(state.saved)));
+
   React.useEffect(() => {
     onDirtyChange(changed);
     return () => onDirtyChange(false);
   }, [changed, onDirtyChange]);
+
   React.useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setLoadError('');
     void api<NetworkState>('/api/server-config', token)
       .then(value => {
+        if (!active) return;
         setState(value);
         setDraft(toDraft(value.saved));
       })
-      .catch(cause => notify((cause as Error).message, true))
-      .finally(() => setLoading(false));
-  }, [token, notify]);
+      .catch(cause => {
+        if (!active) return;
+        const message = (cause as Error).message;
+        setLoadError(message);
+        notify(message, { kind: 'error' });
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [token, notify, reloadKey]);
+
   const save = async () => {
-    if (!/^\d+$/.test(draft.port)) {
-      notify('端口必须是 1–65535 的整数', true);
+    const port = Number(draft.port);
+    if (!/^\d+$/.test(draft.port) || port < 1 || port > 65535) {
+      notify(t('server.error.invalidPort'), { kind: 'warning' });
       return;
     }
     setBusy(true);
     try {
       const value = await api<NetworkState>('/api/server-config', token, {
         bind: draft.bind.trim(),
-        port: Number(draft.port),
+        port,
         publicOrigin: draft.publicOrigin.trim(),
       });
+      notify(value.restartRequired ? t('server.savedRestart') : t('server.saved'), {
+        kind: 'success',
+      });
+      if (!mountedRef.current) return;
       setState(value);
       setDraft(toDraft(value.saved));
-      notify(value.restartRequired ? '服务设置已保存，重启 OlivOS 后生效' : '服务设置已保存');
     } catch (cause) {
-      notify((cause as Error).message, true);
+      notify((cause as Error).message, { kind: 'error' });
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
+
+  const hasEnvOverride = Boolean(state && Object.values(state.environmentOverrides).some(Boolean));
+
   const field = (key: keyof Network, title: string, hint: string, control: React.ReactNode) => (
     <div className="min-w-0">
-      <div className="mb-2 flex flex-wrap items-center gap-2">
+      <div className="mb-1.5 flex flex-wrap items-center gap-2">
         <label
           htmlFor={`server-${key}`}
-          className="text-sm font-medium"
+          className="text-sm font-medium text-foreground"
         >
           {title}
         </label>
         {state?.environmentOverrides[key] && (
-          <span className="rounded bg-amber-50 px-2 py-0.5 text-xs text-amber-700">
-            环境变量覆盖
+          <span
+            style={{
+              color: 'hsl(var(--status-warning))',
+              borderColor: 'hsl(var(--status-warning) / 0.45)',
+              backgroundColor: 'hsl(var(--status-warning) / 0.08)',
+            }}
+            className="rounded-sm border px-1.5 py-0.5 font-mono text-[11px] font-medium"
+          >
+            {t('server.envOverride')}
           </span>
         )}
       </div>
       {control}
-      <p className="mt-1.5 text-xs leading-5 text-slate-500">{hint}</p>
+      <p className="mt-1.5 text-xs leading-5 text-muted-foreground">{hint}</p>
     </div>
   );
+
   return (
     <>
-      <SectionTitle
-        eyebrow="WEBUI SERVER"
-        title="服务设置"
-        description="配置 WebUI 的监听地址、端口和远程访问入口。设置保存在 OlivOS 运行目录中。"
-      />
+      <SectionTitle title={t('server.title')} />
       {loading ? (
         <Busy />
+      ) : !state && loadError ? (
+        <InlineAlert tone="error">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="min-w-0 flex-1 break-words">{translateText(loadError)}</span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setReloadKey(current => current + 1)}
+            >
+              <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+              {t('action.reload')}
+            </Button>
+          </div>
+        </InlineAlert>
       ) : (
         state && (
-          <div className="grid gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
-            <Card className="min-w-0 border-slate-200 shadow-sm">
-              <CardContent className="space-y-6 p-4 sm:p-6">
+          <div className="grid gap-3 xl:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
+            <div className="min-w-0 overflow-hidden rounded-lg border border-border bg-card">
+              <PanelBar title={t('server.title')} />
+              <div className="space-y-5 p-4 sm:p-5">
                 {field(
                   'bind',
-                  '监听地址',
-                  '仅本机访问填 127.0.0.1；允许局域网或 VPN 访问可填 0.0.0.0，或本机的指定 IPv4 地址。',
+                  t('server.bind.label'),
+                  t('server.bind.hint'),
                   <Input
                     id="server-bind"
                     value={draft.bind}
@@ -118,8 +176,8 @@ export function ServerPage({ token, notify, onDirtyChange }: Props) {
                 )}
                 {field(
                   'port',
-                  '监听端口',
-                  '可用端口范围为 1–65535；更改后需使用新端口重新打开页面。',
+                  t('server.port.label'),
+                  t('server.port.hint'),
                   <Input
                     id="server-port"
                     type="number"
@@ -129,13 +187,13 @@ export function ServerPage({ token, notify, onDirtyChange }: Props) {
                     onChange={event =>
                       setDraft(current => ({ ...current, port: event.target.value }))
                     }
-                    className="font-mono"
+                    className="font-mono tabular-nums"
                   />,
                 )}
                 {field(
                   'publicOrigin',
-                  '远程访问地址',
-                  '非本机监听时必填，例如 http://192.168.1.10:8765；使用反向代理时填浏览器实际访问的 HTTPS 来源地址，不含路径。',
+                  t('server.publicOrigin.label'),
+                  t('server.publicOrigin.hint'),
                   <Input
                     id="server-publicOrigin"
                     type="url"
@@ -147,57 +205,92 @@ export function ServerPage({ token, notify, onDirtyChange }: Props) {
                     className="font-mono"
                   />,
                 )}
-                <div className="flex justify-end border-t pt-5">
-                  <Button
-                    disabled={busy || !changed}
-                    onClick={() => void save()}
-                  >
-                    <Save className="mr-2 h-4 w-4" />
-                    保存服务设置
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-            <div className="min-w-0 space-y-4">
-              <Card className="border-slate-200 shadow-sm">
-                <CardContent className="space-y-3 p-4 text-sm sm:p-5">
-                  <h3 className="font-semibold">当前运行</h3>
-                  <div className="text-slate-500">
-                    监听{' '}
-                    <code className="break-all text-slate-700">
+              </div>
+              <div className="flex justify-end border-t border-border bg-bar/40 px-4 py-3 sm:px-5">
+                <Button
+                  type="button"
+                  disabled={busy || !changed}
+                  onClick={() => void save()}
+                >
+                  <Save className="mr-1.5 h-4 w-4" />
+                  {t('server.save')}
+                </Button>
+              </div>
+            </div>
+
+            <div className="min-w-0 space-y-3">
+              <div className="overflow-hidden rounded-lg border border-border bg-card">
+                <PanelBar
+                  index="01"
+                  title={t('server.active.title')}
+                />
+                <div className="divide-y divide-border text-xs sm:text-sm">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-4 py-2.5">
+                    <span className="shrink-0 text-muted-foreground">
+                      {t('server.listenLabel')}
+                    </span>
+                    <code className="break-all font-mono tabular-nums text-foreground">
                       {state.active.bind}:{state.active.port}
                     </code>
                   </div>
-                  <div className="text-slate-500">
-                    访问 <code className="break-all text-slate-700">{address(state.active)}</code>
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-4 py-2.5">
+                    <span className="shrink-0 text-muted-foreground">
+                      {t('server.accessLabel')}
+                    </span>
+                    <code className="break-all font-mono tabular-nums text-foreground">
+                      {address(state.active)}
+                    </code>
                   </div>
-                </CardContent>
-              </Card>
-              <Card
-                className={
-                  state.restartRequired ? 'border-amber-200 bg-amber-50' : 'border-slate-200'
+                </div>
+              </div>
+
+              <div
+                style={
+                  state.restartRequired
+                    ? { borderColor: 'hsl(var(--status-warning) / 0.55)' }
+                    : undefined
                 }
+                className="overflow-hidden rounded-lg border border-border bg-card"
               >
-                <CardContent className="space-y-3 p-4 text-sm sm:p-5">
-                  <h3 className="font-semibold">重启后生效</h3>
-                  <div className="text-slate-600">
-                    监听{' '}
-                    <code className="break-all">
+                <PanelBar
+                  index="02"
+                  title={t('server.afterRestart.title')}
+                />
+                <div className="divide-y divide-border text-xs sm:text-sm">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-4 py-2.5">
+                    <span className="shrink-0 text-muted-foreground">
+                      {t('server.listenLabel')}
+                    </span>
+                    <code className="break-all font-mono tabular-nums text-foreground">
                       {state.afterRestart.bind}:{state.afterRestart.port}
                     </code>
                   </div>
-                  <div className="text-slate-600">
-                    访问 <code className="break-all">{address(state.afterRestart)}</code>
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-4 py-2.5">
+                    <span className="shrink-0 text-muted-foreground">
+                      {t('server.accessLabel')}
+                    </span>
+                    <code className="break-all font-mono tabular-nums text-foreground">
+                      {address(state.afterRestart)}
+                    </code>
                   </div>
-                  <p className="text-xs leading-5 text-slate-600">
-                    {state.restartRequired
-                      ? '设置已保存；重启 OlivOS 后，再用新地址打开 WebUI。'
-                      : '当前运行的服务已使用这组设置。'}
-                    {Object.values(state.environmentOverrides).some(Boolean) &&
-                      ' 已设置的环境变量优先于页面保存值。'}
-                  </p>
-                </CardContent>
-              </Card>
+                  <div className="px-4 py-3 text-xs leading-5 text-muted-foreground">
+                    <p
+                      style={
+                        state.restartRequired ? { color: 'hsl(var(--status-warning))' } : undefined
+                      }
+                    >
+                      {state.restartRequired
+                        ? t('server.status.restartRequired')
+                        : t('server.status.inSync')}
+                    </p>
+                    {hasEnvOverride && (
+                      <p className="mt-1.5 text-muted-foreground">
+                        {t('server.status.envPrecedence')}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         )
