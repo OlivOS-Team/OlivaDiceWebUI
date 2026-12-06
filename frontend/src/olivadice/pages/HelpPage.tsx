@@ -21,6 +21,21 @@ import {
 
 type StatusFilter = 'all' | 'modified' | 'unmodified' | 'custom';
 
+type HelpSummary = {
+  key: string;
+  custom: boolean;
+  modified: boolean;
+  builtin: boolean;
+};
+
+type HelpListResponse = {
+  total: number;
+  shown: number;
+  truncated: boolean;
+  items: HelpSummary[];
+  selectedItem: HelpDoc | null;
+};
+
 type Props = {
   token: string;
   bot: string;
@@ -34,6 +49,17 @@ type Props = {
 const DISPLAY_CAP = 200;
 const HELP_LIMIT = 20000;
 
+function listPath(bot: string, query: string, status: StatusFilter, selected: string) {
+  const params = new URLSearchParams({
+    bot,
+    q: query,
+    status,
+    limit: String(DISPLAY_CAP),
+  });
+  if (selected) params.set('selected', selected);
+  return `/api/help/list?${params.toString()}`;
+}
+
 export function HelpPage({
   token,
   bot,
@@ -45,23 +71,41 @@ export function HelpPage({
 }: Props) {
   const { t } = useI18n();
   const confirm = useConfirm();
-  const [docs, setDocs] = React.useState<HelpDoc[]>([]);
+  const [items, setItems] = React.useState<HelpSummary[]>([]);
+  const [total, setTotal] = React.useState(0);
+  const [shown, setShown] = React.useState(0);
+  const [truncated, setTruncated] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
+  const [listLoading, setListLoading] = React.useState(false);
+  const [itemLoading, setItemLoading] = React.useState(false);
   const [query, setQuery] = React.useState('');
+  const [debouncedQuery, setDebouncedQuery] = React.useState('');
   const [statusFilter, setStatusFilter] = React.useState<StatusFilter>('all');
   const [selected, setSelected] = React.useState('');
+  const [activeDoc, setActiveDoc] = React.useState<HelpDoc | null>(null);
   const [newKey, setNewKey] = React.useState('');
   const [creating, setCreating] = React.useState(false);
   const [draft, setDraft] = React.useState('');
-  const [loadVersion, setLoadVersion] = React.useState(0);
   const [busy, setBusy] = React.useState(false);
   const inputRef = React.useRef<HTMLInputElement>(null);
   const listRef = React.useRef<HTMLDivElement>(null);
   const editorRef = React.useRef<HTMLDivElement>(null);
   const loadSeqRef = React.useRef(0);
+  const itemSeqRef = React.useRef(0);
+  const itemCacheRef = React.useRef<Map<string, HelpDoc>>(new Map());
   const mountedRef = React.useRef(true);
   const botRef = React.useRef(bot);
+  const selectedRef = React.useRef(selected);
+  const creatingRef = React.useRef(creating);
+  const hasDraftRef = React.useRef(false);
   botRef.current = bot;
+  selectedRef.current = selected;
+  creatingRef.current = creating;
+
+  const hasDraft = creating
+    ? Boolean(newKey || draft)
+    : Boolean(activeDoc && draft !== activeDoc.value);
+  hasDraftRef.current = hasDraft;
 
   React.useEffect(() => {
     mountedRef.current = true;
@@ -70,79 +114,163 @@ export function HelpPage({
     };
   }, []);
 
+  React.useEffect(() => {
+    if (!query) {
+      setDebouncedQuery('');
+      return;
+    }
+    const timer = window.setTimeout(() => setDebouncedQuery(query), 150);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
   const scrollToEditorOnMobile = () => scrollIntoViewOnMobile(editorRef.current);
 
-  const load = React.useCallback(async (): Promise<HelpDoc[] | null> => {
-    const seq = ++loadSeqRef.current;
-    setLoading(true);
-    try {
-      const next = (await api<{ docs: HelpDoc[] }>(`/api/help${botQuery(bot)}`, token)).docs;
-      if (seq !== loadSeqRef.current) return null;
-      setDocs(next);
-      setSelected(current =>
-        next.some(item => item.key === current) ? current : next[0]?.key || '',
-      );
-      setLoadVersion(version => version + 1);
-      return next;
-    } catch (cause) {
-      if (seq !== loadSeqRef.current) return null;
-      notify((cause as Error).message, { kind: 'error' });
-      return null;
-    } finally {
-      if (seq === loadSeqRef.current) setLoading(false);
-    }
-  }, [bot, token, notify]);
+  const loadList = React.useCallback(
+    async (options: {
+      query: string;
+      status: StatusFilter;
+      preferredSelected?: string;
+      preserveEditor?: boolean;
+      initial?: boolean;
+    }): Promise<HelpListResponse | null> => {
+      const seq = ++loadSeqRef.current;
+      const requestBot = bot;
+      const keepEditor = Boolean(options.preserveEditor);
+      if (options.initial) setLoading(true);
+      else setListLoading(true);
+      try {
+        const result = await api<HelpListResponse>(
+          listPath(
+            requestBot,
+            options.query,
+            options.status,
+            keepEditor ? '' : (options.preferredSelected ?? ''),
+          ),
+          token,
+        );
+        if (seq !== loadSeqRef.current || !mountedRef.current || botRef.current !== requestBot) {
+          return null;
+        }
+        setItems(result.items);
+        setTotal(result.total);
+        setShown(result.shown);
+        setTruncated(result.truncated);
+        if (!keepEditor) {
+          itemSeqRef.current += 1;
+          setItemLoading(false);
+          if (result.selectedItem) {
+            itemCacheRef.current.set(result.selectedItem.key, result.selectedItem);
+            setSelected(result.selectedItem.key);
+            setActiveDoc(result.selectedItem);
+            setDraft(result.selectedItem.value);
+          } else {
+            setSelected('');
+            setActiveDoc(null);
+            setDraft('');
+          }
+        }
+        return result;
+      } catch (cause) {
+        if (seq === loadSeqRef.current && mountedRef.current && botRef.current === requestBot) {
+          notify((cause as Error).message, { kind: 'error' });
+        }
+        return null;
+      } finally {
+        if (seq === loadSeqRef.current && mountedRef.current && botRef.current === requestBot) {
+          setLoading(false);
+          setListLoading(false);
+        }
+      }
+    },
+    [bot, token, notify],
+  );
 
-  React.useEffect(() => {
-    setDocs([]);
+  const loadItem = React.useCallback(
+    async (key: string) => {
+      const cached = itemCacheRef.current.get(key);
+      if (cached) {
+        itemSeqRef.current += 1;
+        setItemLoading(false);
+        setActiveDoc(cached);
+        setDraft(cached.value);
+        return;
+      }
+      const seq = ++itemSeqRef.current;
+      const requestBot = bot;
+      setItemLoading(true);
+      setActiveDoc(null);
+      setDraft('');
+      try {
+        const params = new URLSearchParams({ bot: requestBot, key });
+        const result = await api<{ doc: HelpDoc }>(`/api/help/item?${params.toString()}`, token);
+        if (seq !== itemSeqRef.current || !mountedRef.current || botRef.current !== requestBot) {
+          return;
+        }
+        itemCacheRef.current.set(result.doc.key, result.doc);
+        setActiveDoc(result.doc);
+        setDraft(result.doc.value);
+      } catch (cause) {
+        if (seq === itemSeqRef.current && mountedRef.current && botRef.current === requestBot) {
+          notify((cause as Error).message, { kind: 'error' });
+        }
+      } finally {
+        if (seq === itemSeqRef.current && mountedRef.current && botRef.current === requestBot) {
+          setItemLoading(false);
+        }
+      }
+    },
+    [bot, token, notify],
+  );
+
+  const scopeKey = `${bot}:${token}`;
+  const [prevScope, setPrevScope] = React.useState(scopeKey);
+  if (prevScope !== scopeKey) {
+    setPrevScope(scopeKey);
+    setItems([]);
+    setTotal(0);
+    setShown(0);
+    setTruncated(false);
     setSelected('');
+    setActiveDoc(null);
     setCreating(false);
     setNewKey('');
     setDraft('');
+    setQuery('');
+    setDebouncedQuery('');
     setStatusFilter('all');
-    void load();
-    return () => {
-      loadSeqRef.current += 1;
-    };
-  }, [load]);
-
-  const active = docs.find(doc => doc.key === selected);
+    setItemLoading(false);
+    setLoading(true);
+  }
 
   React.useEffect(() => {
-    if (!creating) setDraft(active?.value || '');
-  }, [active?.key, active?.value, creating, loadVersion]);
+    itemCacheRef.current.clear();
+    loadSeqRef.current += 1;
+    itemSeqRef.current += 1;
+    return () => {
+      loadSeqRef.current += 1;
+      itemSeqRef.current += 1;
+    };
+  }, [scopeKey]);
 
-  const hasDraft = creating ? Boolean(newKey || draft) : Boolean(active && draft !== active.value);
+  const initialLoadedScopeRef = React.useRef('');
+  React.useEffect(() => {
+    const isInitial = initialLoadedScopeRef.current !== scopeKey;
+    initialLoadedScopeRef.current = scopeKey;
+    const preserveEditor = !isInitial && (creatingRef.current || hasDraftRef.current);
+    void loadList({
+      query: debouncedQuery,
+      status: statusFilter,
+      preferredSelected: isInitial ? '' : selectedRef.current,
+      preserveEditor,
+      initial: isInitial,
+    });
+    if (listRef.current) listRef.current.scrollTop = 0;
+  }, [scopeKey, debouncedQuery, statusFilter, loadList]);
 
   React.useEffect(() => {
     onDirtyChange(hasDraft);
     return () => onDirtyChange(false);
   }, [hasDraft, onDirtyChange]);
-
-  const matchesStatus = (doc: HelpDoc, filter: StatusFilter) => {
-    if (filter === 'all') return true;
-    if (filter === 'custom') return doc.custom;
-    return doc.modified === (filter === 'modified');
-  };
-
-  const filtered = docs.filter(
-    doc =>
-      matchesStatus(doc, statusFilter) &&
-      `${doc.key} ${doc.value}`.toLowerCase().includes(query.toLowerCase()),
-  );
-
-  const updateFilter = (nextQuery: string, nextStatusFilter: StatusFilter) => {
-    const next = docs.filter(
-      doc =>
-        matchesStatus(doc, nextStatusFilter) &&
-        `${doc.key} ${doc.value}`.toLowerCase().includes(nextQuery.toLowerCase()),
-    );
-    if (!creating && !hasDraft && !next.some(doc => doc.key === selected))
-      setSelected(next[0]?.key || '');
-    setQuery(nextQuery);
-    setStatusFilter(nextStatusFilter);
-    if (listRef.current) listRef.current.scrollTop = 0;
-  };
 
   const discard = async () =>
     !hasDraft ||
@@ -160,11 +288,15 @@ export function HelpPage({
     setCreating(false);
     setSelected(key);
     scrollToEditorOnMobile();
+    void loadItem(key);
   };
 
   const create = async () => {
     if (!(await discard())) return;
+    itemSeqRef.current += 1;
+    setItemLoading(false);
     setSelected('');
+    setActiveDoc(null);
     setNewKey('');
     setDraft('');
     setCreating(true);
@@ -175,7 +307,14 @@ export function HelpPage({
     const requestBot = bot;
     if (!(await discard())) return;
     if (!mountedRef.current || botRef.current !== requestBot) return;
-    const next = await load();
+    itemCacheRef.current.clear();
+    const next = await loadList({
+      query: debouncedQuery,
+      status: statusFilter,
+      preferredSelected: creating ? '' : selected,
+      preserveEditor: false,
+      initial: false,
+    });
     if (next && mountedRef.current && botRef.current === requestBot) {
       setCreating(false);
       setNewKey('');
@@ -184,24 +323,36 @@ export function HelpPage({
 
   const save = async () => {
     const requestBot = bot;
-    const key = creating ? newKey.trim() : active?.key;
+    const key = creating ? newKey.trim() : activeDoc?.key;
     if (!key) {
       notify(t('help.error.emptyKey'), { kind: 'warning' });
       return;
     }
-    if (creating && docs.some(doc => doc.key === key)) {
+    if (creating && items.some(doc => doc.key === key)) {
       notify(t('help.error.duplicateKey'), { kind: 'warning' });
       return;
     }
     setBusy(true);
     try {
-      await api('/api/help', token, { bot: requestBot, key, value: draft });
+      await api('/api/help', token, {
+        bot: requestBot,
+        key,
+        value: draft,
+        ...(creating ? { create: true } : {}),
+      });
       notify(t('help.saved'), { kind: 'success' });
       if (!mountedRef.current || botRef.current !== requestBot) return;
+      itemCacheRef.current.delete(key);
       setCreating(false);
       setNewKey('');
       setSelected(key);
-      await load();
+      await loadList({
+        query: debouncedQuery,
+        status: statusFilter,
+        preferredSelected: key,
+        preserveEditor: false,
+        initial: false,
+      });
     } catch (cause) {
       notify((cause as Error).message, { kind: 'error' });
     } finally {
@@ -211,9 +362,9 @@ export function HelpPage({
 
   const remove = async () => {
     const requestBot = bot;
-    const targetKey = active?.key;
+    const targetKey = activeDoc?.key;
     if (
-      !active?.custom ||
+      !activeDoc?.custom ||
       !targetKey ||
       !(await confirm(t('help.deleteConfirm', { key: targetKey }), {
         confirmLabel: t('action.delete'),
@@ -227,8 +378,16 @@ export function HelpPage({
       await api('/api/help', token, { bot: requestBot, key: targetKey, action: 'delete' });
       notify(t('help.deleted'), { kind: 'success' });
       if (!mountedRef.current || botRef.current !== requestBot) return;
+      itemCacheRef.current.delete(targetKey);
       setSelected('');
-      await load();
+      setActiveDoc(null);
+      await loadList({
+        query: debouncedQuery,
+        status: statusFilter,
+        preferredSelected: '',
+        preserveEditor: false,
+        initial: false,
+      });
     } catch (cause) {
       notify((cause as Error).message, { kind: 'error' });
     } finally {
@@ -276,7 +435,14 @@ export function HelpPage({
           await api('/api/help/manage', token, { bot: requestBot, action: 'import', data });
           notify(t('help.imported'), { kind: 'success' });
           if (!mountedRef.current || botRef.current !== requestBot) return;
-          await load();
+          itemCacheRef.current.clear();
+          await loadList({
+            query: debouncedQuery,
+            status: statusFilter,
+            preferredSelected: creating ? '' : selected,
+            preserveEditor: false,
+            initial: false,
+          });
         } catch (cause) {
           notify((cause as Error).message, { kind: 'error' });
         } finally {
@@ -326,9 +492,9 @@ export function HelpPage({
               size="sm"
               variant="outline"
               onClick={() => void refresh()}
-              disabled={busy}
+              disabled={busy || listLoading}
             >
-              <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+              <RotateCcw className={cn('mr-1.5 h-3.5 w-3.5', listLoading && 'animate-spin')} />
               {t('action.refresh')}
             </Button>
             <Button
@@ -371,30 +537,28 @@ export function HelpPage({
             <div className="space-y-2.5 border-b border-border bg-bar/40 p-3">
               <SearchField
                 value={query}
-                onChange={value => updateFilter(value, statusFilter)}
+                onChange={setQuery}
                 placeholder={t('help.searchPlaceholder')}
               />
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                <span className="font-mono tabular-nums">
-                  {t('help.count', { shown: filtered.length, total: docs.length })}
-                </span>
+                <span className="font-mono tabular-nums">{t('help.count', { shown, total })}</span>
                 <div className="flex flex-wrap items-center gap-3">
                   <Checkbox
                     className="gap-1.5 text-xs text-muted-foreground"
                     checked={statusFilter === 'modified'}
-                    onChange={checked => updateFilter(query, checked ? 'modified' : 'all')}
+                    onChange={checked => setStatusFilter(checked ? 'modified' : 'all')}
                     label={t('help.filter.modified')}
                   />
                   <Checkbox
                     className="gap-1.5 text-xs text-muted-foreground"
                     checked={statusFilter === 'unmodified'}
-                    onChange={checked => updateFilter(query, checked ? 'unmodified' : 'all')}
+                    onChange={checked => setStatusFilter(checked ? 'unmodified' : 'all')}
                     label={t('help.filter.unmodified')}
                   />
                   <Checkbox
                     className="gap-1.5 text-xs text-muted-foreground"
                     checked={statusFilter === 'custom'}
-                    onChange={checked => updateFilter(query, checked ? 'custom' : 'all')}
+                    onChange={checked => setStatusFilter(checked ? 'custom' : 'all')}
                     label={t('help.filter.custom')}
                   />
                 </div>
@@ -402,10 +566,14 @@ export function HelpPage({
             </div>
             <div
               ref={listRef}
-              className="max-h-[300px] flex-1 divide-y divide-border overflow-y-auto sm:max-h-[380px] lg:max-h-[620px]"
+              className={cn(
+                'max-h-[300px] flex-1 divide-y divide-border overflow-y-auto transition-opacity ' +
+                  'sm:max-h-[380px] lg:max-h-[620px]',
+                listLoading && 'opacity-60',
+              )}
             >
-              {filtered.length ? (
-                filtered.slice(0, DISPLAY_CAP).map(doc => {
+              {items.length ? (
+                items.map(doc => {
                   const isSelected = selected === doc.key && !creating;
                   return (
                     <button
@@ -432,6 +600,8 @@ export function HelpPage({
                     </button>
                   );
                 })
+              ) : listLoading ? (
+                <Busy />
               ) : (
                 <Empty
                   className="border-0 bg-transparent"
@@ -439,7 +609,7 @@ export function HelpPage({
                 />
               )}
             </div>
-            {filtered.length > DISPLAY_CAP && (
+            {truncated && (
               <div className="border-t border-border bg-bar/40 px-3 py-2 text-center text-xs text-muted-foreground">
                 {t('help.truncatedHint')}
               </div>
@@ -450,19 +620,21 @@ export function HelpPage({
             ref={editorRef}
             className="flex min-w-0 scroll-mt-28 flex-col overflow-hidden rounded-lg border border-border bg-card"
           >
-            {creating || active ? (
+            {itemLoading && !creating ? (
+              <Busy className="min-h-[320px] flex-1" />
+            ) : creating || activeDoc ? (
               <>
                 <PanelBar
                   title={
                     creating ? (
                       t('help.badge.creating')
                     ) : (
-                      <span className="break-all">{active?.key}</span>
+                      <span className="break-all">{activeDoc?.key}</span>
                     )
                   }
                   meta={
                     !creating
-                      ? active?.default === null
+                      ? activeDoc?.default === null
                         ? t('help.badge.custom')
                         : t('help.badge.builtin')
                       : undefined
@@ -508,7 +680,7 @@ export function HelpPage({
                   </div>
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3.5">
                     <div>
-                      {active?.custom && !creating && (
+                      {activeDoc?.custom && !creating && (
                         <Button
                           type="button"
                           variant="outline"
@@ -524,7 +696,7 @@ export function HelpPage({
                     <Button
                       type="button"
                       onClick={() => void save()}
-                      disabled={busy || (!creating && draft === active?.value)}
+                      disabled={busy || (!creating && draft === activeDoc?.value)}
                     >
                       <Save className="mr-1.5 h-4 w-4" />
                       {t('help.save')}

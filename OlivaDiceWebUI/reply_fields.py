@@ -145,6 +145,33 @@ class ReplyFieldRegistry:
                     entries.update(replies)
             return copy.deepcopy(entries)
 
+    def note_map(self, active_owners):
+        """Return immutable note strings for active owners without deep copying metadata."""
+        active = set(active_owners)
+        with self._lock:
+            notes = {key: value['note'] for key, value in _BUILTIN.items()
+                     if value['metadata']['owner'] in active and value['note']}
+            for owner, replies in self._owners.items():
+                if owner in active:
+                    for key, value in replies.items():
+                        if value['note']:
+                            notes[key] = value['note']
+                        else:
+                            notes.pop(key, None)
+            return notes
+
+    def get(self, key, active_owners):
+        """Return an isolated declaration for a single reply key, or None."""
+        active = set(active_owners)
+        with self._lock:
+            for owner, replies in self._owners.items():
+                if owner in active and key in replies:
+                    return copy.deepcopy(replies[key])
+            builtin = _BUILTIN.get(key)
+            if builtin and builtin['metadata']['owner'] in active:
+                return copy.deepcopy(builtin)
+            return None
+
 
 def undeclared_metadata():
     return {'owner': None, 'declared': False,

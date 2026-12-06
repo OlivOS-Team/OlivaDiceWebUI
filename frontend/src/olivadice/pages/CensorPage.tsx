@@ -8,16 +8,26 @@ import { useI18n } from '../i18n';
 import type { NotifyFunction } from '../notifications';
 import { Busy, Empty, InlineAlert, PanelBar, SearchField, SectionTitle, useConfirm } from '../ui';
 
-export type CensorFile = { name: string; lines: string[]; count: number };
+export type CensorFileSummary = { name: string; count: number };
 
-export type CensorState = {
+export type CensorListState = {
   scope: string;
-  words: string[];
   count: number;
+  filtered: number;
+  page: number;
+  pageCount: number;
+  words: string[];
   fromFileCount: number;
-  fromFileSample: string[];
-  files?: CensorFile[];
   inheritedCount: number;
+  fileSummaries: CensorFileSummary[];
+};
+
+export type CensorFileView = {
+  name: string;
+  count: number;
+  matched: number;
+  truncated: boolean;
+  lines: string[];
 };
 
 export type CensorFailure = { line: number; text: string; reason: string };
@@ -36,6 +46,7 @@ type Props = {
 };
 
 const PAGE_SIZE = 200;
+const FILE_LINE_LIMIT = 200;
 
 function toWordList(raw: unknown): string[] {
   if (Array.isArray(raw)) {
@@ -60,10 +71,14 @@ function pendingCount(text: string) {
 export function CensorPage({ token, bot, notify }: Props) {
   const { t, translateText } = useI18n();
   const confirm = useConfirm();
-  const [state, setState] = React.useState<CensorState | null>(null);
+  const [state, setState] = React.useState<CensorListState | null>(null);
+  const [fileView, setFileView] = React.useState<CensorFileView | null>(null);
   const [loading, setLoading] = React.useState(true);
+  const [listLoading, setListLoading] = React.useState(false);
+  const [fileLoading, setFileLoading] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [query, setQuery] = React.useState('');
+  const [debouncedQuery, setDebouncedQuery] = React.useState('');
   const [draft, setDraft] = React.useState('');
   const [report, setReport] = React.useState<CensorReport | null>(null);
   const [editing, setEditing] = React.useState('');
@@ -73,9 +88,32 @@ export function CensorPage({ token, bot, notify }: Props) {
   const [fileName, setFileName] = React.useState('');
   const inputRef = React.useRef<HTMLInputElement>(null);
   const loadSeqRef = React.useRef(0);
+  const fileSeqRef = React.useRef(0);
   const mountedRef = React.useRef(true);
   const botRef = React.useRef(bot);
+  const libraryRef = React.useRef(library);
+  const fileNameRef = React.useRef(fileName);
+  const satisfiedListKeyRef = React.useRef('');
   botRef.current = bot;
+  libraryRef.current = library;
+  fileNameRef.current = fileName;
+
+  const scopeKey = `${bot}:${token}`;
+  const [prevScope, setPrevScope] = React.useState(scopeKey);
+  if (prevScope !== scopeKey) {
+    setPrevScope(scopeKey);
+    setState(null);
+    setFileView(null);
+    setDraft('');
+    setEditing('');
+    setQuery('');
+    setDebouncedQuery('');
+    setPage(1);
+    setReport(null);
+    setLibrary(false);
+    setFileName('');
+    setLoading(true);
+  }
 
   React.useEffect(() => {
     mountedRef.current = true;
@@ -84,35 +122,104 @@ export function CensorPage({ token, bot, notify }: Props) {
     };
   }, []);
 
-  const load = React.useCallback(async () => {
-    const seq = ++loadSeqRef.current;
-    setLoading(true);
-    try {
-      const result = await api<CensorState>(`/api/censor${botQuery(bot)}`, token);
-      if (seq !== loadSeqRef.current) return;
-      setState(result);
-    } catch (cause) {
-      if (seq === loadSeqRef.current) {
-        notify((cause as Error).message, { kind: 'error' });
-      }
-    } finally {
-      if (seq === loadSeqRef.current) setLoading(false);
+  React.useEffect(() => {
+    if (!query) {
+      setDebouncedQuery('');
+      return;
     }
-  }, [bot, token, notify]);
+    const timer = window.setTimeout(() => setDebouncedQuery(query), 150);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
+  const loadList = React.useCallback(
+    async (nextQuery: string, nextPage: number, initial: boolean) => {
+      const seq = ++loadSeqRef.current;
+      const requestBot = bot;
+      if (initial) setLoading(true);
+      else setListLoading(true);
+      try {
+        const params = new URLSearchParams({
+          bot: requestBot,
+          q: nextQuery,
+          page: String(nextPage),
+          pageSize: String(PAGE_SIZE),
+        });
+        const result = await api<CensorListState>(`/api/censor/list?${params.toString()}`, token);
+        if (seq !== loadSeqRef.current || !mountedRef.current || botRef.current !== requestBot) {
+          return;
+        }
+        setState(result);
+        satisfiedListKeyRef.current = `${requestBot}:${token}:${nextQuery}:${result.page}`;
+        if (result.page !== nextPage) setPage(result.page);
+      } catch (cause) {
+        if (seq === loadSeqRef.current && mountedRef.current && botRef.current === requestBot) {
+          notify((cause as Error).message, { kind: 'error' });
+        }
+      } finally {
+        if (seq === loadSeqRef.current && mountedRef.current && botRef.current === requestBot) {
+          setLoading(false);
+          setListLoading(false);
+        }
+      }
+    },
+    [bot, token, notify],
+  );
+
+  const loadFile = React.useCallback(
+    async (targetName: string, nextQuery: string) => {
+      const seq = ++fileSeqRef.current;
+      const requestBot = bot;
+      setFileLoading(true);
+      try {
+        const params = new URLSearchParams({
+          bot: requestBot,
+          name: targetName,
+          q: nextQuery,
+          limit: String(FILE_LINE_LIMIT),
+        });
+        const result = await api<CensorFileView>(`/api/censor/file?${params.toString()}`, token);
+        if (seq !== fileSeqRef.current || !mountedRef.current || botRef.current !== requestBot) {
+          return;
+        }
+        setFileView(result);
+        if (result.name && result.name !== targetName) setFileName(result.name);
+      } catch (cause) {
+        if (seq === fileSeqRef.current && mountedRef.current && botRef.current === requestBot) {
+          notify((cause as Error).message, { kind: 'error' });
+        }
+      } finally {
+        if (seq === fileSeqRef.current && mountedRef.current && botRef.current === requestBot) {
+          setFileLoading(false);
+        }
+      }
+    },
+    [bot, token, notify],
+  );
 
   React.useEffect(() => {
-    setState(null);
-    setDraft('');
-    setEditing('');
-    setPage(1);
-    setReport(null);
-    setLibrary(false);
-    setFileName('');
-    void load();
+    satisfiedListKeyRef.current = '';
+    loadSeqRef.current += 1;
+    fileSeqRef.current += 1;
     return () => {
       loadSeqRef.current += 1;
+      fileSeqRef.current += 1;
     };
-  }, [load]);
+  }, [scopeKey]);
+
+  const initialLoadedScopeRef = React.useRef('');
+  React.useEffect(() => {
+    if (library) return;
+    const currentKey = `${scopeKey}:${debouncedQuery}:${page}`;
+    if (satisfiedListKeyRef.current === currentKey) return;
+    const isInitial = initialLoadedScopeRef.current !== scopeKey;
+    initialLoadedScopeRef.current = scopeKey;
+    void loadList(debouncedQuery, page, isInitial);
+  }, [scopeKey, library, debouncedQuery, page, loadList]);
+
+  React.useEffect(() => {
+    if (!library) return;
+    void loadFile(fileName, debouncedQuery);
+  }, [scopeKey, library, fileName, debouncedQuery, loadFile]);
 
   React.useEffect(() => {
     if (!editing) return;
@@ -123,20 +230,21 @@ export function CensorPage({ token, bot, notify }: Props) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [editing, busy]);
 
-  const words = state?.words || [];
-  const files = (state?.files || []).filter(item => item && item.name);
-  const activeFile = files.find(item => item.name === fileName) || files[0];
-  const fileLines = activeFile?.lines || [];
-  const shownFileLines = fileLines.filter(line =>
-    query ? line.toLowerCase().includes(query.toLowerCase()) : true,
-  );
-  const filtered = words.filter(word =>
-    query ? word.toLowerCase().includes(query.toLowerCase()) : true,
-  );
-  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const currentPage = Math.min(page, pageCount);
-  const pageItems = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const totalCount = state?.count ?? 0;
+  const filteredCount = state?.filtered ?? 0;
+  const pageCount = state?.pageCount ?? 1;
+  const currentPage = state?.page ?? page;
+  const pageItems = state?.words ?? [];
+  const files = state?.fileSummaries ?? [];
+  const activeFileSummary = files.find(item => item.name === fileName) || files[0];
   const scopeHint = bot === 'unity' ? t('censor.scopeGlobal') : t('censor.scopeAccount');
+
+  const compactParams = (overrideQuery = debouncedQuery, overridePage = page) => ({
+    compact: true,
+    q: overrideQuery,
+    page: overridePage,
+    pageSize: PAGE_SIZE,
+  });
 
   const addWords = async () => {
     const requestBot = bot;
@@ -147,17 +255,19 @@ export function CensorPage({ token, bot, notify }: Props) {
     }
     setBusy(true);
     try {
-      const result = await api<{ value: CensorState & { report?: CensorReport } }>(
+      const result = await api<{ value: CensorListState & { report?: CensorReport } }>(
         '/api/censor',
         token,
-        { bot: requestBot, action: 'add', words: lines },
+        { bot: requestBot, action: 'add', words: lines, ...compactParams() },
       );
       const next = result.value;
       const summary = next.report;
       if (!summary) {
         notify(t('censor.add.submittedFallback'), { kind: 'warning' });
         if (mountedRef.current && botRef.current === requestBot) {
+          satisfiedListKeyRef.current = `${requestBot}:${token}:${debouncedQuery}:${next.page}`;
           setState(next);
+          setPage(next.page);
         }
         return;
       }
@@ -176,7 +286,9 @@ export function CensorPage({ token, bot, notify }: Props) {
         { kind },
       );
       if (!mountedRef.current || botRef.current !== requestBot) return;
+      satisfiedListKeyRef.current = `${requestBot}:${token}:${debouncedQuery}:${next.page}`;
       setState(next);
+      setPage(next.page);
       setReport(summary);
       if (summary.success) setDraft('');
     } catch (cause) {
@@ -196,15 +308,18 @@ export function CensorPage({ token, bot, notify }: Props) {
     }
     setBusy(true);
     try {
-      const result = await api<{ value: CensorState }>('/api/censor', token, {
+      const result = await api<{ value: CensorListState }>('/api/censor', token, {
         bot: requestBot,
         action: 'replace',
         word: targetWord,
         words: { value },
+        ...compactParams(),
       });
       notify(t('censor.edit.saved'), { kind: 'success' });
       if (!mountedRef.current || botRef.current !== requestBot) return;
+      satisfiedListKeyRef.current = `${requestBot}:${token}:${debouncedQuery}:${result.value.page}`;
       setState(result.value);
+      setPage(result.value.page);
       setEditing('');
     } catch (cause) {
       notify((cause as Error).message, { kind: 'error' });
@@ -222,14 +337,17 @@ export function CensorPage({ token, bot, notify }: Props) {
     if (!ok || !mountedRef.current || botRef.current !== requestBot) return;
     setBusy(true);
     try {
-      const result = await api<{ value: CensorState }>('/api/censor', token, {
+      const result = await api<{ value: CensorListState }>('/api/censor', token, {
         bot: requestBot,
         action: 'delete',
         word,
+        ...compactParams(),
       });
       notify(t('censor.deleted'), { kind: 'success' });
       if (!mountedRef.current || botRef.current !== requestBot) return;
+      satisfiedListKeyRef.current = `${requestBot}:${token}:${debouncedQuery}:${result.value.page}`;
       setState(result.value);
+      setPage(result.value.page);
     } catch (cause) {
       notify((cause as Error).message, { kind: 'error' });
     } finally {
@@ -272,16 +390,19 @@ export function CensorPage({ token, bot, notify }: Props) {
       });
       if (!ok || !mountedRef.current || botRef.current !== requestBot) return;
       setBusy(true);
-      const result = await api<{ value: CensorState }>('/api/censor', token, {
+      const result = await api<{ value: CensorListState }>('/api/censor', token, {
         bot: requestBot,
         action: 'import',
         words: incoming,
+        ...compactParams('', 1),
       });
       notify(t('censor.import.done', { count: incoming.length }), { kind: 'success' });
       if (!mountedRef.current || botRef.current !== requestBot) return;
+      satisfiedListKeyRef.current = `${requestBot}:${token}::1`;
       setState(result.value);
       setReport(null);
       setQuery('');
+      setDebouncedQuery('');
       setPage(1);
     } catch (cause) {
       notify((cause as Error).message, { kind: 'error' });
@@ -299,15 +420,31 @@ export function CensorPage({ token, bot, notify }: Props) {
     if (!ok || !mountedRef.current || botRef.current !== requestBot) return;
     setBusy(true);
     try {
-      const result = await api<{ value: CensorState }>('/api/censor', token, {
+      const result = await api<{ value: CensorListState }>('/api/censor', token, {
         bot: requestBot,
         action: 'reload',
+        ...compactParams(debouncedQuery, 1),
       });
       notify(t('censor.reload.done'), { kind: 'success' });
       if (!mountedRef.current || botRef.current !== requestBot) return;
+      satisfiedListKeyRef.current = `${requestBot}:${token}:${debouncedQuery}:1`;
       setState(result.value);
       setReport(null);
       setPage(1);
+      if (libraryRef.current) {
+        const nextFiles = result.value.fileSummaries;
+        if (!nextFiles.length) {
+          setLibrary(false);
+          setFileView(null);
+          setFileName('');
+        } else {
+          const nextName = nextFiles.some(item => item.name === fileNameRef.current)
+            ? fileNameRef.current
+            : nextFiles[0].name;
+          setFileName(nextName);
+          void loadFile(nextName, debouncedQuery);
+        }
+      }
     } catch (cause) {
       notify((cause as Error).message, { kind: 'error' });
     } finally {
@@ -324,13 +461,16 @@ export function CensorPage({ token, bot, notify }: Props) {
     if (!ok || !mountedRef.current || botRef.current !== requestBot) return;
     setBusy(true);
     try {
-      const result = await api<{ value: CensorState }>('/api/censor', token, {
+      const result = await api<{ value: CensorListState }>('/api/censor', token, {
         bot: requestBot,
         action: 'clear',
+        ...compactParams(debouncedQuery, 1),
       });
       notify(t('censor.clear.done'), { kind: 'success' });
       if (!mountedRef.current || botRef.current !== requestBot) return;
+      satisfiedListKeyRef.current = `${requestBot}:${token}:${debouncedQuery}:1`;
       setState(result.value);
+      setPage(1);
       setReport(null);
     } catch (cause) {
       notify((cause as Error).message, { kind: 'error' });
@@ -343,7 +483,7 @@ export function CensorPage({ token, bot, notify }: Props) {
     <>
       <SectionTitle
         title={t('censor.title')}
-        meta={!loading ? t('censor.list.count', { count: words.length }) : undefined}
+        meta={!loading ? t('censor.list.count', { count: totalCount }) : undefined}
       />
 
       <InlineAlert
@@ -377,7 +517,7 @@ export function CensorPage({ token, bot, notify }: Props) {
             size="sm"
             variant="outline"
             onClick={() => void exportWords()}
-            disabled={busy || library || !words.length}
+            disabled={busy || library || !totalCount}
           >
             <Download className="mr-1.5 h-4 w-4" />
             {t('censor.export')}
@@ -402,6 +542,7 @@ export function CensorPage({ token, bot, notify }: Props) {
               onClick={() => {
                 setLibrary(false);
                 setQuery('');
+                setDebouncedQuery('');
                 setPage(1);
               }}
               className={cn(
@@ -420,6 +561,7 @@ export function CensorPage({ token, bot, notify }: Props) {
               onClick={() => {
                 setLibrary(true);
                 setQuery('');
+                setDebouncedQuery('');
                 setPage(1);
                 setFileName(current => current || files[0].name);
               }}
@@ -439,17 +581,17 @@ export function CensorPage({ token, bot, notify }: Props) {
 
       {loading ? (
         <Busy />
-      ) : library && activeFile ? (
+      ) : library && activeFileSummary ? (
         <div className="overflow-hidden rounded-lg border border-border bg-card">
           <PanelBar
             title={t('censor.library.title')}
-            meta={t('censor.library.countHint', { count: activeFile.count })}
+            meta={t('censor.library.countHint', { count: activeFileSummary.count })}
           />
           <div className="space-y-3 border-b border-border bg-bar/30 p-3 sm:p-4">
             {files.length > 1 && (
               <div className="flex flex-wrap gap-1.5">
                 {files.map(item => {
-                  const active = item.name === activeFile.name;
+                  const active = item.name === activeFileSummary.name;
                   return (
                     <button
                       key={item.name}
@@ -484,7 +626,9 @@ export function CensorPage({ token, bot, notify }: Props) {
               </div>
             )}
             {files.length === 1 && (
-              <p className="break-all font-mono text-xs text-muted-foreground">{activeFile.name}</p>
+              <p className="break-all font-mono text-xs text-muted-foreground">
+                {activeFileSummary.name}
+              </p>
             )}
             <SearchField
               value={query}
@@ -496,11 +640,16 @@ export function CensorPage({ token, bot, notify }: Props) {
             />
           </div>
           <div className="max-h-[380px] divide-y divide-border overflow-y-auto sm:max-h-[480px] lg:max-h-[560px]">
-            {shownFileLines.length ? (
-              shownFileLines.slice(0, 200).map((line, index) => (
+            {fileLoading && !fileView ? (
+              <Busy />
+            ) : fileView && fileView.lines.length ? (
+              fileView.lines.map((line, index) => (
                 <div
-                  key={`${activeFile.name}-${index}`}
-                  className="flex items-baseline gap-3 px-4 py-1.5 text-sm text-foreground"
+                  key={`${fileView.name}-${index}`}
+                  className={cn(
+                    'flex items-baseline gap-3 px-4 py-1.5 text-sm text-foreground transition-opacity',
+                    fileLoading && 'opacity-60',
+                  )}
                 >
                   <span className="w-8 shrink-0 select-none text-right font-mono text-xs tabular-nums text-muted-foreground">
                     {index + 1}
@@ -514,6 +663,8 @@ export function CensorPage({ token, bot, notify }: Props) {
                   </span>
                 </div>
               ))
+            ) : fileLoading ? (
+              <Busy />
             ) : (
               <Empty
                 className="border-0 bg-transparent"
@@ -521,7 +672,7 @@ export function CensorPage({ token, bot, notify }: Props) {
               />
             )}
           </div>
-          {shownFileLines.length > 200 && (
+          {fileView?.truncated && (
             <p className="border-t border-border bg-bar/40 px-4 py-2 text-center font-mono text-xs text-muted-foreground">
               {t('censor.library.truncatedHint')}
             </p>
@@ -533,7 +684,7 @@ export function CensorPage({ token, bot, notify }: Props) {
             <PanelBar
               index="01"
               title={t('censor.list.title')}
-              meta={t('censor.list.count', { count: words.length })}
+              meta={t('censor.list.count', { count: totalCount })}
               action={
                 <Button
                   type="button"
@@ -544,7 +695,7 @@ export function CensorPage({ token, bot, notify }: Props) {
                     'hover:text-destructive'
                   }
                   onClick={() => void clearAll()}
-                  disabled={busy || !words.length}
+                  disabled={busy || !totalCount}
                 >
                   {t('action.clear')}
                 </Button>
@@ -560,7 +711,12 @@ export function CensorPage({ token, bot, notify }: Props) {
                 placeholder={t('censor.list.searchPlaceholder')}
               />
             </div>
-            <div className="max-h-[360px] divide-y divide-border overflow-y-auto lg:max-h-[520px]">
+            <div
+              className={cn(
+                'max-h-[360px] divide-y divide-border overflow-y-auto transition-opacity lg:max-h-[520px]',
+                listLoading && 'opacity-60',
+              )}
+            >
               {pageItems.length ? (
                 pageItems.map(word => (
                   <div
@@ -602,14 +758,16 @@ export function CensorPage({ token, bot, notify }: Props) {
                     </Button>
                   </div>
                 ))
+              ) : listLoading ? (
+                <Busy />
               ) : (
                 <Empty
                   className="border-0 bg-transparent"
-                  title={words.length ? t('censor.list.emptySearch') : t('censor.list.empty')}
+                  title={totalCount ? t('censor.list.emptySearch') : t('censor.list.empty')}
                 />
               )}
             </div>
-            {filtered.length > PAGE_SIZE && (
+            {filteredCount > PAGE_SIZE && (
               <div
                 className={
                   'flex flex-wrap items-center justify-between gap-2 border-t border-border ' +
@@ -618,14 +776,14 @@ export function CensorPage({ token, bot, notify }: Props) {
               >
                 <span>
                   {(currentPage - 1) * PAGE_SIZE + 1}–
-                  {Math.min(currentPage * PAGE_SIZE, filtered.length)} / {filtered.length}
+                  {Math.min(currentPage * PAGE_SIZE, filteredCount)} / {filteredCount}
                 </span>
                 <div className="flex flex-wrap gap-1.5">
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
-                    disabled={currentPage <= 1}
+                    disabled={currentPage <= 1 || listLoading}
                     onClick={() => setPage(currentPage - 1)}
                   >
                     {t('common.prevPage')}
@@ -634,7 +792,7 @@ export function CensorPage({ token, bot, notify }: Props) {
                     type="button"
                     size="sm"
                     variant="outline"
-                    disabled={currentPage >= pageCount}
+                    disabled={currentPage >= pageCount || listLoading}
                     onClick={() => setPage(currentPage + 1)}
                   >
                     {t('common.nextPage')}

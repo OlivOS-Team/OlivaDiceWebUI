@@ -13,15 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
-import {
-  api,
-  botQuery,
-  readJsonFile,
-  saveJsonFile,
-  type Reply,
-  type RepliesResponse,
-  type ReplyTool,
-} from '../api';
+import { api, botQuery, readJsonFile, saveJsonFile, type Reply, type ReplyTool } from '../api';
 import { useI18n } from '../i18n';
 import type { NotifyFunction } from '../notifications';
 import { ReplyEditor } from '../replyHighlight';
@@ -38,6 +30,25 @@ import {
   useConfirm,
 } from '../ui';
 
+type StatusFilter = 'all' | 'modified' | 'unmodified';
+
+type ReplySummary = {
+  key: string;
+  preview: string;
+  modified: boolean;
+  builtin: boolean;
+};
+
+type RepliesListResponse = {
+  total: number;
+  filtered: number;
+  page: number;
+  pageCount: number;
+  items: ReplySummary[];
+  selectedItem: Reply | null;
+  reply_tools: ReplyTool[];
+};
+
 type Props = {
   token: string;
   bot: string;
@@ -48,33 +59,103 @@ type Props = {
 const PAGE_SIZE = 100;
 const REPLY_LIMIT = 20000;
 
+function listPath(
+  bot: string,
+  query: string,
+  status: StatusFilter,
+  page: number,
+  selected: string,
+  locate: boolean,
+) {
+  const params = new URLSearchParams({
+    bot,
+    q: query,
+    status,
+    page: String(page),
+    pageSize: String(PAGE_SIZE),
+  });
+  if (selected) params.set('selected', selected);
+  if (locate) params.set('locate', '1');
+  return `/api/replies/list?${params.toString()}`;
+}
+
 export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
   const { t, translateReplyTool } = useI18n();
   const confirm = useConfirm();
-  const [items, setItems] = React.useState<Reply[]>([]);
+  const [items, setItems] = React.useState<ReplySummary[]>([]);
+  const [total, setTotal] = React.useState(0);
+  const [filteredCount, setFilteredCount] = React.useState(0);
+  const [pageCount, setPageCount] = React.useState(1);
   const [tools, setTools] = React.useState<ReplyTool[]>([]);
   const [loading, setLoading] = React.useState(true);
+  const [listLoading, setListLoading] = React.useState(false);
+  const [itemLoading, setItemLoading] = React.useState(false);
   const [query, setQuery] = React.useState('');
-  const [statusFilter, setStatusFilter] = React.useState<'all' | 'modified' | 'unmodified'>('all');
+  const [debouncedQuery, setDebouncedQuery] = React.useState('');
+  const [statusFilter, setStatusFilter] = React.useState<StatusFilter>('all');
   const [page, setPage] = React.useState(1);
   const [selected, setSelected] = React.useState('');
+  const [activeReply, setActiveReply] = React.useState<Reply | null>(null);
   const [creating, setCreating] = React.useState(false);
   const [newKey, setNewKey] = React.useState('');
   const [draft, setDraft] = React.useState('');
   const [modules, setModules] = React.useState<string[]>([]);
   const [modulesDraft, setModulesDraft] = React.useState('');
+  const [modulesLoaded, setModulesLoaded] = React.useState(false);
+  const [modulesLoading, setModulesLoading] = React.useState(false);
   const [modulesOpen, setModulesOpen] = React.useState(false);
   const [expandedIds, setExpandedIds] = React.useState<Set<string>>(() => new Set());
-  const [loadVersion, setLoadVersion] = React.useState(0);
   const [busy, setBusy] = React.useState(false);
   const inputRef = React.useRef<HTMLInputElement>(null);
   const listRef = React.useRef<HTMLDivElement>(null);
   const editorRef = React.useRef<HTMLDivElement>(null);
   const contentRef = React.useRef<SyntaxEditorControl>(null);
   const loadSeqRef = React.useRef(0);
+  const itemSeqRef = React.useRef(0);
+  const modulesSeqRef = React.useRef(0);
+  const itemCacheRef = React.useRef<Map<string, Reply>>(new Map());
   const mountedRef = React.useRef(true);
   const botRef = React.useRef(bot);
+  const selectedRef = React.useRef(selected);
+  const creatingRef = React.useRef(creating);
+  const hasDraftRef = React.useRef(false);
+  const satisfiedListKeyRef = React.useRef('');
   botRef.current = bot;
+  selectedRef.current = selected;
+  creatingRef.current = creating;
+
+  const scopeKey = `${bot}:${token}`;
+  const [prevScope, setPrevScope] = React.useState(scopeKey);
+  if (prevScope !== scopeKey) {
+    setPrevScope(scopeKey);
+    setItems([]);
+    setTotal(0);
+    setFilteredCount(0);
+    setPageCount(1);
+    setTools([]);
+    setModules([]);
+    setModulesDraft('');
+    setModulesLoaded(false);
+    setModulesLoading(false);
+    setModulesOpen(false);
+    setSelected('');
+    setActiveReply(null);
+    setCreating(false);
+    setNewKey('');
+    setDraft('');
+    setQuery('');
+    setDebouncedQuery('');
+    setStatusFilter('all');
+    setPage(1);
+    setItemLoading(false);
+    setLoading(true);
+  }
+
+  const hasDraft = creating
+    ? Boolean(newKey || draft)
+    : Boolean(activeReply && draft !== activeReply.value);
+  hasDraftRef.current = hasDraft;
+  const modulesDirty = modulesLoaded && modulesDraft !== modules.join('\n');
 
   React.useEffect(() => {
     mountedRef.current = true;
@@ -83,59 +164,191 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
     };
   }, []);
 
+  React.useEffect(() => {
+    if (!query) {
+      setDebouncedQuery('');
+      return;
+    }
+    const timer = window.setTimeout(() => setDebouncedQuery(query), 150);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
   const limitExceeded = React.useCallback(
     () => notify(t('replies.error.limitExceeded', { limit: REPLY_LIMIT }), { kind: 'warning' }),
     [notify, t],
   );
   const scrollToEditorOnMobile = () => scrollIntoViewOnMobile(editorRef.current);
 
-  const load = React.useCallback(async (): Promise<Reply[] | null> => {
-    const seq = ++loadSeqRef.current;
-    setLoading(true);
+  const loadList = React.useCallback(
+    async (options: {
+      query: string;
+      status: StatusFilter;
+      page: number;
+      preferredSelected?: string;
+      locateSelected?: boolean;
+      preserveEditor?: boolean;
+      initial?: boolean;
+    }): Promise<RepliesListResponse | null> => {
+      const seq = ++loadSeqRef.current;
+      const requestBot = bot;
+      const keepEditor = Boolean(options.preserveEditor);
+      if (options.initial) setLoading(true);
+      else setListLoading(true);
+      try {
+        const result = await api<RepliesListResponse>(
+          listPath(
+            requestBot,
+            options.query,
+            options.status,
+            options.page,
+            keepEditor ? '' : (options.preferredSelected ?? ''),
+            Boolean(options.locateSelected),
+          ),
+          token,
+        );
+        if (seq !== loadSeqRef.current || !mountedRef.current || botRef.current !== requestBot) {
+          return null;
+        }
+        setItems(result.items);
+        setTotal(result.total);
+        setFilteredCount(result.filtered);
+        setPageCount(result.pageCount);
+        setTools(result.reply_tools);
+        satisfiedListKeyRef.current = `${requestBot}:${token}:${options.query}:${options.status}:${result.page}`;
+        if (result.page !== options.page) {
+          setPage(result.page);
+        }
+        if (!keepEditor) {
+          itemSeqRef.current += 1;
+          setItemLoading(false);
+          if (result.selectedItem) {
+            itemCacheRef.current.set(result.selectedItem.key, result.selectedItem);
+            setSelected(result.selectedItem.key);
+            setActiveReply(result.selectedItem);
+            setDraft(result.selectedItem.value);
+          } else {
+            setSelected('');
+            setActiveReply(null);
+            setDraft('');
+          }
+        }
+        return result;
+      } catch (cause) {
+        if (seq === loadSeqRef.current && mountedRef.current && botRef.current === requestBot) {
+          notify((cause as Error).message, { kind: 'error' });
+        }
+        return null;
+      } finally {
+        if (seq === loadSeqRef.current && mountedRef.current && botRef.current === requestBot) {
+          setLoading(false);
+          setListLoading(false);
+        }
+      }
+    },
+    [bot, token, notify],
+  );
+
+  const loadItem = React.useCallback(
+    async (key: string) => {
+      const cached = itemCacheRef.current.get(key);
+      if (cached) {
+        itemSeqRef.current += 1;
+        setItemLoading(false);
+        setActiveReply(cached);
+        setDraft(cached.value);
+        return;
+      }
+      const seq = ++itemSeqRef.current;
+      const requestBot = bot;
+      setItemLoading(true);
+      setActiveReply(null);
+      setDraft('');
+      try {
+        const params = new URLSearchParams({ bot: requestBot, key });
+        const result = await api<{ item: Reply }>(`/api/replies/item?${params.toString()}`, token);
+        if (seq !== itemSeqRef.current || !mountedRef.current || botRef.current !== requestBot) {
+          return;
+        }
+        itemCacheRef.current.set(result.item.key, result.item);
+        setActiveReply(result.item);
+        setDraft(result.item.value);
+      } catch (cause) {
+        if (seq === itemSeqRef.current && mountedRef.current && botRef.current === requestBot) {
+          notify((cause as Error).message, { kind: 'error' });
+        }
+      } finally {
+        if (seq === itemSeqRef.current && mountedRef.current && botRef.current === requestBot) {
+          setItemLoading(false);
+        }
+      }
+    },
+    [bot, token, notify],
+  );
+
+  const loadModules = React.useCallback(async () => {
+    const seq = ++modulesSeqRef.current;
+    const requestBot = bot;
+    setModulesLoading(true);
     try {
-      const [replies, recover] = await Promise.all([
-        api<RepliesResponse>(`/api/replies${botQuery(bot)}`, token),
-        api<{ modules: string[] }>(`/api/recover-modules${botQuery(bot)}`, token),
-      ]);
-      if (seq !== loadSeqRef.current) return null;
-      setItems(replies.replies);
-      setTools(replies.reply_tools);
-      setSelected(current =>
-        replies.replies.some(item => item.key === current)
-          ? current
-          : replies.replies[0]?.key || '',
+      const recover = await api<{ modules: string[] }>(
+        `/api/recover-modules${botQuery(requestBot)}`,
+        token,
       );
+      if (seq !== modulesSeqRef.current || !mountedRef.current || botRef.current !== requestBot) {
+        return;
+      }
       setModules(recover.modules);
       setModulesDraft(recover.modules.join('\n'));
-      setLoadVersion(version => version + 1);
-      return replies.replies;
+      setModulesLoaded(true);
     } catch (cause) {
-      if (seq !== loadSeqRef.current) return null;
-      notify((cause as Error).message, { kind: 'error' });
-      return null;
+      if (seq === modulesSeqRef.current && mountedRef.current && botRef.current === requestBot) {
+        notify((cause as Error).message, { kind: 'error' });
+      }
     } finally {
-      if (seq === loadSeqRef.current) setLoading(false);
+      if (seq === modulesSeqRef.current && mountedRef.current && botRef.current === requestBot) {
+        setModulesLoading(false);
+      }
     }
   }, [bot, token, notify]);
 
   React.useEffect(() => {
-    setItems([]);
-    setTools([]);
-    setModules([]);
-    setModulesDraft('');
-    setSelected('');
-    setCreating(false);
-    setNewKey('');
-    setDraft('');
-    setPage(1);
-    void load();
+    itemCacheRef.current.clear();
+    satisfiedListKeyRef.current = '';
+    loadSeqRef.current += 1;
+    itemSeqRef.current += 1;
+    modulesSeqRef.current += 1;
     return () => {
       loadSeqRef.current += 1;
+      itemSeqRef.current += 1;
+      modulesSeqRef.current += 1;
     };
-  }, [load]);
+  }, [scopeKey]);
 
-  const active = items.find(item => item.key === selected);
-  const metadata = creating ? undefined : active?.field_metadata;
+  const initialLoadedScopeRef = React.useRef('');
+  React.useEffect(() => {
+    const currentKey = `${scopeKey}:${debouncedQuery}:${statusFilter}:${page}`;
+    if (satisfiedListKeyRef.current === currentKey) return;
+    const isInitial = initialLoadedScopeRef.current !== scopeKey;
+    initialLoadedScopeRef.current = scopeKey;
+    const preserveEditor = !isInitial && (creatingRef.current || hasDraftRef.current);
+    void loadList({
+      query: debouncedQuery,
+      status: statusFilter,
+      page,
+      preferredSelected: isInitial ? '' : selectedRef.current,
+      preserveEditor,
+      initial: isInitial,
+    });
+    if (listRef.current) listRef.current.scrollTop = 0;
+  }, [scopeKey, debouncedQuery, statusFilter, page, loadList]);
+
+  React.useEffect(() => {
+    if (modulesOpen && !modulesLoaded && !modulesLoading) {
+      void loadModules();
+    }
+  }, [modulesOpen, modulesLoaded, modulesLoading, loadModules]);
+
+  const metadata = creating ? undefined : activeReply?.field_metadata;
   const fields = React.useMemo(
     () => [...new Map(metadata?.fields.map(field => [field.name, field])).values()],
     [metadata],
@@ -162,7 +375,7 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
   };
 
   const insert = (text: string, selection?: EditorSelection) => {
-    if (busy || loading) return;
+    if (busy || loading || itemLoading) return;
     const result = contentRef.current?.insertText(text, selection);
     if (result === 'too-long') limitExceeded();
     else if (result === 'composing') notify(t('replies.error.composing'), { kind: 'warning' });
@@ -170,39 +383,11 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
   };
 
   React.useEffect(() => {
-    if (!creating) setDraft(active?.value || '');
-  }, [active?.key, active?.value, creating, loadVersion]);
-
-  const hasDraft = creating ? Boolean(newKey || draft) : Boolean(active && draft !== active.value);
-  const modulesDirty = modulesDraft !== modules.join('\n');
-
-  React.useEffect(() => {
     onDirtyChange(hasDraft || modulesDirty);
     return () => onDirtyChange(false);
   }, [hasDraft, modulesDirty, onDirtyChange]);
 
-  const filtered = items.filter(
-    item =>
-      (statusFilter === 'all' || item.modified === (statusFilter === 'modified')) &&
-      `${item.key} ${item.note} ${item.value}`.toLowerCase().includes(query.toLowerCase()),
-  );
-  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);
-  const pageItems = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
-
-  const updateFilter = (nextQuery: string, nextStatusFilter: 'all' | 'modified' | 'unmodified') => {
-    const next = items.filter(
-      item =>
-        (nextStatusFilter === 'all' || item.modified === (nextStatusFilter === 'modified')) &&
-        `${item.key} ${item.note} ${item.value}`.toLowerCase().includes(nextQuery.toLowerCase()),
-    );
-    if (!creating && !hasDraft && !next.some(item => item.key === selected))
-      setSelected(next[0]?.key || '');
-    setQuery(nextQuery);
-    setStatusFilter(nextStatusFilter);
-    setPage(1);
-    if (listRef.current) listRef.current.scrollTop = 0;
-  };
 
   const discard = async () =>
     !hasDraft ||
@@ -213,10 +398,19 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
 
   const goToPage = async (nextPage: number) => {
     if (nextPage === currentPage || !(await discard())) return;
-    setPage(nextPage);
     setCreating(false);
-    setSelected(filtered[(nextPage - 1) * PAGE_SIZE]?.key || '');
+    setSelected('');
+    satisfiedListKeyRef.current = `${scopeKey}:${debouncedQuery}:${statusFilter}:${nextPage}`;
+    setPage(nextPage);
     if (listRef.current) listRef.current.scrollTop = 0;
+    void loadList({
+      query: debouncedQuery,
+      status: statusFilter,
+      page: nextPage,
+      preferredSelected: '',
+      preserveEditor: false,
+      initial: false,
+    });
   };
 
   const choose = async (key: string) => {
@@ -228,30 +422,63 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
     setCreating(false);
     setSelected(key);
     scrollToEditorOnMobile();
+    void loadItem(key);
   };
 
   const create = async () => {
     if (!(await discard())) return;
+    itemSeqRef.current += 1;
+    setItemLoading(false);
     setCreating(true);
     setSelected('');
+    setActiveReply(null);
     setNewKey('');
     setDraft('');
     scrollToEditorOnMobile();
   };
 
-  const manage = async (action: string, data?: unknown, key?: string, value?: string) => {
+  const manage = async (
+    action: string,
+    data?: unknown,
+    key?: string,
+    value?: string,
+    options?: { resetFilters?: boolean; locateSelected?: boolean },
+  ) => {
     const requestBot = bot;
     setBusy(true);
     try {
       await api('/api/replies/manage', token, { bot: requestBot, action, data, key, value });
       notify(t('replies.updated'), { kind: 'success' });
       if (!mountedRef.current || botRef.current !== requestBot) return null;
-      if (action === 'delete') setPage(1);
-      if (action === 'reload') {
+      itemCacheRef.current.clear();
+      const nextQuery = options?.resetFilters ? '' : debouncedQuery;
+      const nextStatus: StatusFilter = options?.resetFilters ? 'all' : statusFilter;
+      const nextPage = action === 'delete' || options?.resetFilters ? 1 : page;
+      if (options?.resetFilters) {
+        satisfiedListKeyRef.current = `${requestBot}:${token}::all:1`;
+        setQuery('');
+        setDebouncedQuery('');
+        setStatusFilter('all');
+        setPage(1);
+      } else if (action === 'delete') {
+        satisfiedListKeyRef.current = `${requestBot}:${token}:${debouncedQuery}:${statusFilter}:1`;
+        setPage(1);
+      }
+      if (action === 'reload' || action === 'add') {
         setCreating(false);
         setNewKey('');
       }
-      return await load();
+      const preferred =
+        action === 'delete' ? '' : options?.locateSelected && key ? key : selectedRef.current;
+      return await loadList({
+        query: nextQuery,
+        status: nextStatus,
+        page: nextPage,
+        preferredSelected: preferred,
+        locateSelected: Boolean(options?.locateSelected),
+        preserveEditor: false,
+        initial: false,
+      });
     } catch (cause) {
       notify((cause as Error).message, { kind: 'error' });
       throw cause;
@@ -273,29 +500,16 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
       }
       try {
         const key = newKey.trim();
-        const updated = await manage('add', undefined, key, draft);
-        if (!mountedRef.current || botRef.current !== requestBot) return;
-        setQuery('');
-        setStatusFilter('all');
-        setPage(
-          Math.floor(
-            Math.max(
-              0,
-              (updated || items).findIndex(item => item.key === key),
-            ) / PAGE_SIZE,
-          ) + 1,
-        );
-        setCreating(false);
-        setNewKey('');
-        setSelected(key);
+        await manage('add', undefined, key, draft, { resetFilters: true, locateSelected: true });
       } catch {
         /* shown by manage */
       }
       return;
     }
-    if (!active) return;
-    const targetKey = active.key;
-    const targetDefault = active.default;
+    if (!activeReply) return;
+    const targetKey = activeReply.key;
+    const targetDefault = activeReply.default;
+    const targetNote = activeReply.note;
     setBusy(true);
     try {
       const result = await api<{ value: string }>('/api/replies', token, {
@@ -305,13 +519,17 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
       });
       notify(t('replies.saved'), { kind: 'success' });
       if (!mountedRef.current || botRef.current !== requestBot) return;
+      const nextModified = targetDefault === null ? true : result.value !== targetDefault;
+      const updatedReply: Reply = { ...activeReply, value: result.value, modified: nextModified };
+      itemCacheRef.current.set(targetKey, updatedReply);
+      setActiveReply(updatedReply);
       setItems(current =>
         current.map(item =>
           item.key === targetKey
             ? {
                 ...item,
-                value: result.value,
-                modified: targetDefault === null ? true : result.value !== targetDefault,
+                modified: nextModified,
+                preview: (targetNote || result.value).slice(0, 120),
               }
             : item,
         ),
@@ -325,9 +543,10 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
   };
 
   const resetOne = async () => {
-    if (!active) return;
+    if (!activeReply) return;
     const requestBot = bot;
-    const targetKey = active.key;
+    const targetKey = activeReply.key;
+    const targetNote = activeReply.note;
     setBusy(true);
     try {
       const result = await api<{ value: string }>('/api/replies', token, {
@@ -337,9 +556,18 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
       });
       notify(t('replies.resetDone'), { kind: 'success' });
       if (!mountedRef.current || botRef.current !== requestBot) return;
+      const updatedReply: Reply = { ...activeReply, value: result.value, modified: false };
+      itemCacheRef.current.set(targetKey, updatedReply);
+      setActiveReply(updatedReply);
       setItems(current =>
         current.map(item =>
-          item.key === targetKey ? { ...item, value: result.value, modified: false } : item,
+          item.key === targetKey
+            ? {
+                ...item,
+                modified: false,
+                preview: (targetNote || result.value).slice(0, 120),
+              }
+            : item,
         ),
       );
       setDraft(result.value);
@@ -400,10 +628,24 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
       .filter(Boolean);
     setBusy(true);
     try {
-      await api('/api/recover-modules', token, { bot: requestBot, modules: next });
+      const result = await api<{ value: string[] }>('/api/recover-modules', token, {
+        bot: requestBot,
+        modules: next,
+      });
       notify(t('replies.modules.saved'), { kind: 'success' });
       if (!mountedRef.current || botRef.current !== requestBot) return;
-      await load();
+      setModules(result.value);
+      setModulesDraft(result.value.join('\n'));
+      setModulesLoaded(true);
+      itemCacheRef.current.clear();
+      await loadList({
+        query: debouncedQuery,
+        status: statusFilter,
+        page,
+        preferredSelected: creatingRef.current ? '' : selectedRef.current,
+        preserveEditor: creatingRef.current || hasDraftRef.current,
+        initial: false,
+      });
     } catch (cause) {
       notify((cause as Error).message, { kind: 'error' });
     } finally {
@@ -581,23 +823,29 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
           <PanelBar title={t('replies.modules.title')} />
           <div className="p-3 sm:p-4">
             <p className="text-xs leading-5 text-muted-foreground">{t('replies.modules.hint')}</p>
-            <Textarea
-              className="mt-2.5 min-h-28 font-mono text-base sm:text-sm"
-              value={modulesDraft}
-              onChange={event => setModulesDraft(event.target.value)}
-              aria-label={t('replies.modules.title')}
-            />
-            <div className="mt-3 flex justify-end">
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => void saveModules()}
-                disabled={busy || !modulesDirty}
-              >
-                <Save className="mr-1.5 h-3.5 w-3.5" />
-                {t('replies.modules.save')}
-              </Button>
-            </div>
+            {modulesLoading && !modulesLoaded ? (
+              <Busy className="min-h-24" />
+            ) : (
+              <>
+                <Textarea
+                  className="mt-2.5 min-h-28 font-mono text-base sm:text-sm"
+                  value={modulesDraft}
+                  onChange={event => setModulesDraft(event.target.value)}
+                  aria-label={t('replies.modules.title')}
+                />
+                <div className="mt-3 flex justify-end">
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => void saveModules()}
+                    disabled={busy || !modulesDirty}
+                  >
+                    <Save className="mr-1.5 h-3.5 w-3.5" />
+                    {t('replies.modules.save')}
+                  </Button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}
@@ -610,24 +858,33 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
             <div className="space-y-2.5 border-b border-border bg-bar/40 p-3">
               <SearchField
                 value={query}
-                onChange={value => updateFilter(value, statusFilter)}
+                onChange={value => {
+                  setQuery(value);
+                  setPage(1);
+                }}
                 placeholder={t('replies.searchPlaceholder')}
               />
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                 <span className="font-mono tabular-nums">
-                  {t('replies.count', { shown: filtered.length, total: items.length })}
+                  {t('replies.count', { shown: filteredCount, total })}
                 </span>
                 <div className="flex flex-wrap items-center gap-3">
                   <Checkbox
                     className="gap-1.5 text-xs text-muted-foreground"
                     checked={statusFilter === 'modified'}
-                    onChange={checked => updateFilter(query, checked ? 'modified' : 'all')}
+                    onChange={checked => {
+                      setStatusFilter(checked ? 'modified' : 'all');
+                      setPage(1);
+                    }}
                     label={t('replies.filter.modified')}
                   />
                   <Checkbox
                     className="gap-1.5 text-xs text-muted-foreground"
                     checked={statusFilter === 'unmodified'}
-                    onChange={checked => updateFilter(query, checked ? 'unmodified' : 'all')}
+                    onChange={checked => {
+                      setStatusFilter(checked ? 'unmodified' : 'all');
+                      setPage(1);
+                    }}
                     label={t('replies.filter.unmodified')}
                   />
                 </div>
@@ -635,10 +892,14 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
             </div>
             <div
               ref={listRef}
-              className="max-h-[300px] flex-1 divide-y divide-border overflow-y-auto sm:max-h-[380px] lg:max-h-[620px]"
+              className={cn(
+                'max-h-[300px] flex-1 divide-y divide-border overflow-y-auto transition-opacity ' +
+                  'sm:max-h-[380px] lg:max-h-[620px]',
+                listLoading && 'opacity-60',
+              )}
             >
-              {pageItems.length ? (
-                pageItems.map(item => {
+              {items.length ? (
+                items.map(item => {
                   const isSelected = selected === item.key && !creating;
                   return (
                     <button
@@ -664,11 +925,13 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
                         )}
                       </div>
                       <p className="mt-1 truncate text-xs text-muted-foreground">
-                        {item.note || item.value || t('replies.emptyReply')}
+                        {item.preview || t('replies.emptyReply')}
                       </p>
                     </button>
                   );
                 })
+              ) : listLoading ? (
+                <Busy />
               ) : (
                 <Empty
                   className="border-0 bg-transparent"
@@ -678,20 +941,20 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-bar/40 px-3 py-2 text-xs text-muted-foreground">
               <span className="font-mono tabular-nums">
-                {filtered.length
+                {filteredCount
                   ? `${(currentPage - 1) * PAGE_SIZE + 1}–${Math.min(
                       currentPage * PAGE_SIZE,
-                      filtered.length,
+                      filteredCount,
                     )}`
                   : '0'}{' '}
-                / {filtered.length}
+                / {filteredCount}
               </span>
               <div className="flex flex-wrap items-center gap-1.5">
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
-                  disabled={currentPage <= 1}
+                  disabled={currentPage <= 1 || listLoading}
                   onClick={() => void goToPage(currentPage - 1)}
                 >
                   {t('common.prevPage')}
@@ -712,7 +975,7 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
                   type="button"
                   size="sm"
                   variant="outline"
-                  disabled={currentPage >= pageCount}
+                  disabled={currentPage >= pageCount || listLoading}
                   onClick={() => void goToPage(currentPage + 1)}
                 >
                   {t('common.nextPage')}
@@ -725,19 +988,21 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
             ref={editorRef}
             className="flex min-w-0 scroll-mt-28 flex-col overflow-hidden rounded-lg border border-border bg-card"
           >
-            {creating || active ? (
+            {itemLoading && !creating ? (
+              <Busy className="min-h-[320px] flex-1" />
+            ) : creating || activeReply ? (
               <>
                 <PanelBar
                   title={
                     creating ? (
                       t('replies.badge.creating')
                     ) : (
-                      <span className="break-all font-mono">{active?.key}</span>
+                      <span className="break-all font-mono">{activeReply?.key}</span>
                     )
                   }
                   meta={
                     !creating
-                      ? active?.default === null
+                      ? activeReply?.default === null
                         ? t('replies.badge.custom')
                         : t('replies.badge.builtin')
                       : undefined
@@ -760,7 +1025,7 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
                     />
                   )}
                   <p className="break-words whitespace-pre-line text-xs leading-5 text-muted-foreground">
-                    {active?.note || t('replies.noteFallback')}
+                    {activeReply?.note || t('replies.noteFallback')}
                   </p>
                   <div className="mt-3.5">
                     <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
@@ -868,7 +1133,7 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
                   </div>
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3.5">
                     <div>
-                      {active?.default === null && !creating && (
+                      {activeReply?.default === null && !creating && (
                         <Button
                           type="button"
                           variant="outline"
@@ -876,9 +1141,9 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
                           disabled={busy}
                           onClick={() =>
                             void confirmManage(
-                              t('replies.deleteConfirm', { key: active.key }),
+                              t('replies.deleteConfirm', { key: activeReply.key }),
                               'delete',
-                              active.key,
+                              activeReply.key,
                             )
                           }
                         >
@@ -888,7 +1153,7 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
                       )}
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      {active?.default !== null && active?.modified && !creating && (
+                      {activeReply?.default !== null && activeReply?.modified && !creating && (
                         <Button
                           type="button"
                           variant="outline"
@@ -902,7 +1167,7 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
                       <Button
                         type="button"
                         onClick={() => void save()}
-                        disabled={busy || (!creating && draft === active?.value)}
+                        disabled={busy || (!creating && draft === activeReply?.value)}
                       >
                         <Save className="mr-1.5 h-4 w-4" />
                         {creating ? t('replies.add') : t('replies.save')}

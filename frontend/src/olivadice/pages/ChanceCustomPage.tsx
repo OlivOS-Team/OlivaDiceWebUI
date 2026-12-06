@@ -19,7 +19,8 @@ import {
   botQuery,
   downloadFile,
   uploadFile,
-  type ChanceCustomState,
+  type ChanceDefault,
+  type ChancePackage,
   type ChanceRule,
 } from '../api';
 import { ChanceEditor } from '../chanceHighlight';
@@ -47,6 +48,36 @@ type Props = {
 
 type Tab = 'rules' | 'packages' | 'defaults';
 
+type ChanceRuleSummary = {
+  key: string;
+  matchType: ChanceRule['matchType'];
+  matchPlace: ChanceRule['matchPlace'];
+  priority: number;
+  preview: string;
+};
+
+type ChanceRuleKey = {
+  key: string;
+  matchType: ChanceRule['matchType'];
+};
+
+type ChanceListState = {
+  available: boolean;
+  writable?: boolean;
+  version: string;
+  dataVersion: number | null;
+  revision: string;
+  totalRules: number;
+  filteredRules: number;
+  page: number;
+  pageCount: number;
+  rules: ChanceRuleSummary[];
+  selectedRule: ChanceRule | null;
+  defaults: ChanceDefault[];
+  packages: ChancePackage[];
+  reason: string;
+};
+
 const PAGE_SIZE = 100;
 
 const emptyRule = (): ChanceRule => ({
@@ -58,23 +89,41 @@ const emptyRule = (): ChanceRule => ({
   value: '',
 });
 
+function listPath(bot: string, query: string, page: number, selected: string, locate: boolean) {
+  const params = new URLSearchParams({
+    bot,
+    q: query,
+    page: String(page),
+    pageSize: String(PAGE_SIZE),
+  });
+  if (selected) params.set('selected', selected);
+  if (locate) params.set('locate', '1');
+  return `/api/chance-custom/list?${params.toString()}`;
+}
+
 export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
   const { t, translateChanceDefaultLabel, translateText } = useI18n();
   const confirm = useConfirm();
-  const [state, setState] = React.useState<ChanceCustomState | null>(null);
+  const [state, setState] = React.useState<ChanceListState | null>(null);
   const [loadError, setLoadError] = React.useState('');
-  const [loadVersion, setLoadVersion] = React.useState(0);
   const [tab, setTab] = React.useState<Tab>('rules');
   const [loading, setLoading] = React.useState(true);
+  const [listLoading, setListLoading] = React.useState(false);
+  const [ruleLoading, setRuleLoading] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [query, setQuery] = React.useState('');
+  const [debouncedQuery, setDebouncedQuery] = React.useState('');
   const [page, setPage] = React.useState(1);
   const [selected, setSelected] = React.useState('');
+  const [activeRule, setActiveRule] = React.useState<ChanceRule | null>(null);
   const [creating, setCreating] = React.useState(false);
   const [draft, setDraft] = React.useState<ChanceRule>(emptyRule);
   const [priorityDraft, setPriorityDraft] = React.useState('0');
   const [defaultDraft, setDefaultDraft] = React.useState<Record<string, string>>({});
   const [packageQuery, setPackageQuery] = React.useState('');
+  const [debouncedPackageQuery, setDebouncedPackageQuery] = React.useState('');
+  const [packageRules, setPackageRules] = React.useState<ChanceRuleKey[]>([]);
+  const [packageRulesLoading, setPackageRulesLoading] = React.useState(false);
   const [exportInfo, setExportInfo] = React.useState({
     name: '',
     author: '',
@@ -86,9 +135,42 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
   const listRef = React.useRef<HTMLDivElement>(null);
   const editorRef = React.useRef<HTMLDivElement>(null);
   const loadSeqRef = React.useRef(0);
+  const ruleSeqRef = React.useRef(0);
+  const keysSeqRef = React.useRef(0);
+  const ruleCacheRef = React.useRef<Map<string, ChanceRule>>(new Map());
   const mountedRef = React.useRef(true);
   const botRef = React.useRef(bot);
+  const selectedRef = React.useRef(selected);
+  const creatingRef = React.useRef(creating);
+  const ruleDirtyRef = React.useRef(false);
+  const defaultsDirtyRef = React.useRef(false);
+  const satisfiedListKeyRef = React.useRef('');
   botRef.current = bot;
+  selectedRef.current = selected;
+  creatingRef.current = creating;
+
+  const scopeKey = `${bot}:${token}`;
+  const [prevScope, setPrevScope] = React.useState(scopeKey);
+  if (prevScope !== scopeKey) {
+    setPrevScope(scopeKey);
+    setState(null);
+    setLoadError('');
+    setExportKeys([]);
+    setPackageRules([]);
+    setSelected('');
+    setActiveRule(null);
+    setCreating(false);
+    setDraft(emptyRule());
+    setPriorityDraft('0');
+    setDefaultDraft({});
+    setPage(1);
+    setQuery('');
+    setDebouncedQuery('');
+    setPackageQuery('');
+    setDebouncedPackageQuery('');
+    setRuleLoading(false);
+    setLoading(true);
+  }
 
   React.useEffect(() => {
     mountedRef.current = true;
@@ -96,6 +178,24 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
       mountedRef.current = false;
     };
   }, []);
+
+  React.useEffect(() => {
+    if (!query) {
+      setDebouncedQuery('');
+      return;
+    }
+    const timer = window.setTimeout(() => setDebouncedQuery(query), 150);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
+  React.useEffect(() => {
+    if (!packageQuery) {
+      setDebouncedPackageQuery('');
+      return;
+    }
+    const timer = window.setTimeout(() => setDebouncedPackageQuery(packageQuery), 150);
+    return () => window.clearTimeout(timer);
+  }, [packageQuery]);
 
   const scrollToEditorOnMobile = () => scrollIntoViewOnMobile(editorRef.current);
 
@@ -118,70 +218,7 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
     [t],
   );
 
-  const load = React.useCallback(async (): Promise<ChanceCustomState | null> => {
-    const seq = ++loadSeqRef.current;
-    setLoading(true);
-    setLoadError('');
-    try {
-      const next = await api<ChanceCustomState>(`/api/chance-custom${botQuery(bot)}`, token);
-      if (seq !== loadSeqRef.current) return null;
-      setState(next);
-      setSelected(current =>
-        next.rules.some(item => item.key === current) ? current : next.rules[0]?.key || '',
-      );
-      setDefaultDraft(Object.fromEntries(next.defaults.map(item => [item.key, item.value])));
-      setExportKeys(current => current.filter(key => next.rules.some(item => item.key === key)));
-      setLoadVersion(version => version + 1);
-      return next;
-    } catch (cause) {
-      if (seq !== loadSeqRef.current) return null;
-      const message = (cause as Error).message || String(cause);
-      setLoadError(message);
-      notify(message, { kind: 'error' });
-      return null;
-    } finally {
-      if (seq === loadSeqRef.current) setLoading(false);
-    }
-  }, [bot, token, notify]);
-
-  React.useEffect(() => {
-    setState(null);
-    setLoadError('');
-    setExportKeys([]);
-    setSelected('');
-    setCreating(false);
-    setDraft(emptyRule());
-    setPriorityDraft('0');
-    setDefaultDraft({});
-    setPage(1);
-    setQuery('');
-    void load();
-    return () => {
-      loadSeqRef.current += 1;
-    };
-  }, [load]);
-
-  const active = state?.rules.find(item => item.key === selected);
-
-  React.useEffect(() => {
-    if (!creating) {
-      setDraft(active ? { ...active } : emptyRule());
-      setPriorityDraft(String(active ? active.priority : 0));
-    }
-  }, [
-    active?.key,
-    active?.division,
-    active?.matchType,
-    active?.matchPlace,
-    active?.priority,
-    active?.value,
-    creating,
-    loadVersion,
-  ]);
-
-  // Compare each rule field (including string priorityDraft) against the baseline so short keys
-  // like 「1」 or transient numeric edits like "-" / "" are tracked accurately.
-  const baseRule = creating ? emptyRule() : active;
+  const baseRule = creating ? emptyRule() : activeRule;
   const ruleDirty = Boolean(
     baseRule &&
     (draft.key !== baseRule.key ||
@@ -194,6 +231,200 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
   const defaultsDirty = Boolean(
     state && state.defaults.some(item => (defaultDraft[item.key] ?? '') !== item.value),
   );
+  ruleDirtyRef.current = ruleDirty;
+  defaultsDirtyRef.current = defaultsDirty;
+
+  const loadList = React.useCallback(
+    async (options: {
+      query: string;
+      page: number;
+      preferredSelected?: string;
+      locateSelected?: boolean;
+      preserveEditor?: boolean;
+      preserveDefaults?: boolean;
+      initial?: boolean;
+    }): Promise<ChanceListState | null> => {
+      const seq = ++loadSeqRef.current;
+      const requestBot = bot;
+      const keepEditor = Boolean(options.preserveEditor);
+      if (options.initial) setLoading(true);
+      else setListLoading(true);
+      setLoadError('');
+      try {
+        const next = await api<ChanceListState>(
+          listPath(
+            requestBot,
+            options.query,
+            options.page,
+            keepEditor ? '' : (options.preferredSelected ?? ''),
+            Boolean(options.locateSelected),
+          ),
+          token,
+        );
+        if (seq !== loadSeqRef.current || !mountedRef.current || botRef.current !== requestBot) {
+          return null;
+        }
+        setState(next);
+        satisfiedListKeyRef.current = `${requestBot}:${token}:${options.query}:${next.page}`;
+        if (next.page !== options.page) {
+          setPage(next.page);
+        }
+        if (!options.preserveDefaults) {
+          setDefaultDraft(Object.fromEntries(next.defaults.map(item => [item.key, item.value])));
+        }
+        if (!keepEditor) {
+          ruleSeqRef.current += 1;
+          setRuleLoading(false);
+          if (next.selectedRule) {
+            ruleCacheRef.current.set(next.selectedRule.key, next.selectedRule);
+            setSelected(next.selectedRule.key);
+            setActiveRule(next.selectedRule);
+            setDraft({ ...next.selectedRule });
+            setPriorityDraft(String(next.selectedRule.priority));
+          } else {
+            setSelected('');
+            setActiveRule(null);
+            setDraft(emptyRule());
+            setPriorityDraft('0');
+          }
+        }
+        return next;
+      } catch (cause) {
+        if (seq !== loadSeqRef.current || !mountedRef.current || botRef.current !== requestBot) {
+          return null;
+        }
+        const message = (cause as Error).message || String(cause);
+        setLoadError(message);
+        notify(message, { kind: 'error' });
+        return null;
+      } finally {
+        if (seq === loadSeqRef.current && mountedRef.current && botRef.current === requestBot) {
+          setLoading(false);
+          setListLoading(false);
+        }
+      }
+    },
+    [bot, token, notify],
+  );
+
+  const loadRule = React.useCallback(
+    async (key: string) => {
+      const cached = ruleCacheRef.current.get(key);
+      if (cached) {
+        ruleSeqRef.current += 1;
+        setRuleLoading(false);
+        setActiveRule(cached);
+        setDraft({ ...cached });
+        setPriorityDraft(String(cached.priority));
+        return;
+      }
+      const seq = ++ruleSeqRef.current;
+      const requestBot = bot;
+      setRuleLoading(true);
+      setActiveRule(null);
+      setDraft(emptyRule());
+      setPriorityDraft('0');
+      try {
+        const params = new URLSearchParams({ bot: requestBot, key });
+        const result = await api<{ rule: ChanceRule }>(
+          `/api/chance-custom/rule?${params.toString()}`,
+          token,
+        );
+        if (seq !== ruleSeqRef.current || !mountedRef.current || botRef.current !== requestBot) {
+          return;
+        }
+        ruleCacheRef.current.set(result.rule.key, result.rule);
+        setActiveRule(result.rule);
+        setDraft({ ...result.rule });
+        setPriorityDraft(String(result.rule.priority));
+      } catch (cause) {
+        if (seq === ruleSeqRef.current && mountedRef.current && botRef.current === requestBot) {
+          notify((cause as Error).message, { kind: 'error' });
+        }
+      } finally {
+        if (seq === ruleSeqRef.current && mountedRef.current && botRef.current === requestBot) {
+          setRuleLoading(false);
+        }
+      }
+    },
+    [bot, token, notify],
+  );
+
+  const loadPackageRuleKeys = React.useCallback(
+    async (q: string) => {
+      const seq = ++keysSeqRef.current;
+      const requestBot = bot;
+      setPackageRulesLoading(true);
+      try {
+        const params = new URLSearchParams({ bot: requestBot, q });
+        const result = await api<{ rules: ChanceRuleKey[] }>(
+          `/api/chance-custom/rule-keys?${params.toString()}`,
+          token,
+        );
+        if (seq !== keysSeqRef.current || !mountedRef.current || botRef.current !== requestBot) {
+          return;
+        }
+        setPackageRules(result.rules);
+        if (!q) {
+          const valid = new Set(result.rules.map(item => item.key));
+          setExportKeys(current => current.filter(key => valid.has(key)));
+        }
+      } catch (cause) {
+        if (seq === keysSeqRef.current && mountedRef.current && botRef.current === requestBot) {
+          notify((cause as Error).message, { kind: 'error' });
+        }
+      } finally {
+        if (seq === keysSeqRef.current && mountedRef.current && botRef.current === requestBot) {
+          setPackageRulesLoading(false);
+        }
+      }
+    },
+    [bot, token, notify],
+  );
+
+  React.useEffect(() => {
+    ruleCacheRef.current.clear();
+    satisfiedListKeyRef.current = '';
+    loadSeqRef.current += 1;
+    ruleSeqRef.current += 1;
+    keysSeqRef.current += 1;
+    return () => {
+      loadSeqRef.current += 1;
+      ruleSeqRef.current += 1;
+      keysSeqRef.current += 1;
+    };
+  }, [scopeKey]);
+
+  const initialLoadedScopeRef = React.useRef('');
+  React.useEffect(() => {
+    const currentKey = `${scopeKey}:${debouncedQuery}:${page}`;
+    if (satisfiedListKeyRef.current === currentKey) return;
+    const isInitial = initialLoadedScopeRef.current !== scopeKey;
+    initialLoadedScopeRef.current = scopeKey;
+    const preserveEditor = !isInitial && (creatingRef.current || ruleDirtyRef.current);
+    const preserveDefaults = !isInitial && defaultsDirtyRef.current;
+    void loadList({
+      query: debouncedQuery,
+      page,
+      preferredSelected: isInitial ? '' : selectedRef.current,
+      preserveEditor,
+      preserveDefaults,
+      initial: isInitial,
+    });
+    if (listRef.current) listRef.current.scrollTop = 0;
+  }, [scopeKey, debouncedQuery, page, loadList]);
+
+  React.useEffect(() => {
+    if (tab !== 'packages' || !state?.available || !state?.writable) return;
+    void loadPackageRuleKeys(debouncedPackageQuery);
+  }, [
+    tab,
+    state?.available,
+    state?.writable,
+    state?.revision,
+    debouncedPackageQuery,
+    loadPackageRuleKeys,
+  ]);
 
   React.useEffect(() => {
     onDirtyChange(ruleDirty || defaultsDirty);
@@ -216,12 +447,16 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
     setCreating(false);
     setSelected(key);
     scrollToEditorOnMobile();
+    void loadRule(key);
   };
 
   const create = async () => {
     if (!(await discardRule())) return;
+    ruleSeqRef.current += 1;
+    setRuleLoading(false);
     setCreating(true);
     setSelected('');
+    setActiveRule(null);
     setDraft(emptyRule());
     setPriorityDraft('0');
     scrollToEditorOnMobile();
@@ -241,11 +476,12 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
       setDefaultDraft(Object.fromEntries(state.defaults.map(item => [item.key, item.value])));
     if (ruleDirty) {
       setCreating(false);
-      setDraft(active ? { ...active } : emptyRule());
-      setPriorityDraft(String(active ? active.priority : 0));
+      setDraft(activeRule ? { ...activeRule } : emptyRule());
+      setPriorityDraft(String(activeRule ? activeRule.priority : 0));
     }
     setTab(next);
     setQuery('');
+    setDebouncedQuery('');
   };
 
   const refresh = async () => {
@@ -259,7 +495,17 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
     )
       return;
     if (!mountedRef.current || botRef.current !== requestBot) return;
-    if (await load()) {
+    ruleCacheRef.current.clear();
+    if (
+      await loadList({
+        query: debouncedQuery,
+        page,
+        preferredSelected: creating ? '' : selected,
+        preserveEditor: false,
+        preserveDefaults: false,
+        initial: false,
+      })
+    ) {
       if (!mountedRef.current || botRef.current !== requestBot) return;
       setCreating(false);
       notify(t('chance.reloaded'), { kind: 'success' });
@@ -270,6 +516,7 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
     path: string,
     data: Record<string, unknown>,
     message: string,
+    reloadOptions?: { preferredSelected?: string; locateSelected?: boolean; resetPage?: boolean },
   ): Promise<boolean> => {
     if (!state) return false;
     const requestBot = bot;
@@ -278,7 +525,22 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
       await api(path, token, { bot: requestBot, revision: state.revision, ...data });
       notify(message, { kind: 'success' });
       if (!mountedRef.current || botRef.current !== requestBot) return false;
-      await load();
+      ruleCacheRef.current.clear();
+      const targetPage = reloadOptions?.resetPage ? 1 : page;
+      if (reloadOptions?.resetPage) {
+        satisfiedListKeyRef.current = `${requestBot}:${token}:${debouncedQuery}:1`;
+        setPage(1);
+      }
+      await loadList({
+        query: debouncedQuery,
+        page: targetPage,
+        preferredSelected:
+          reloadOptions?.preferredSelected ?? (creatingRef.current ? '' : selectedRef.current),
+        locateSelected: Boolean(reloadOptions?.locateSelected),
+        preserveEditor: false,
+        preserveDefaults: false,
+        initial: false,
+      });
       return mountedRef.current && botRef.current === requestBot;
     } catch (cause) {
       notify((cause as Error).message, { kind: 'error' });
@@ -308,10 +570,11 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
       '/api/chance-custom/rules',
       {
         action: creating ? 'create' : 'update',
-        originalKey: active?.key,
+        originalKey: activeRule?.key,
         rule: { ...draft, key, priority },
       },
       creating ? t('chance.rules.added') : t('chance.rules.saved'),
+      { preferredSelected: key, locateSelected: true },
     );
     if (ok) {
       setCreating(false);
@@ -321,7 +584,7 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
 
   const deleteRule = async () => {
     const requestBot = bot;
-    const targetKey = active?.key;
+    const targetKey = activeRule?.key;
     if (
       !targetKey ||
       !state ||
@@ -336,10 +599,10 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
       '/api/chance-custom/rules',
       { action: 'delete', originalKey: targetKey },
       t('chance.rules.deleted'),
+      { preferredSelected: '', resetPage: true },
     );
     if (ok) {
       setCreating(false);
-      setPage(1);
     }
   };
 
@@ -384,7 +647,15 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
       await uploadFile(path, token, file);
       notify(t('chance.packages.installed'), { kind: 'success' });
       if (!mountedRef.current || botRef.current !== requestBot) return;
-      await load();
+      ruleCacheRef.current.clear();
+      await loadList({
+        query: debouncedQuery,
+        page,
+        preferredSelected: selectedRef.current,
+        preserveEditor: false,
+        preserveDefaults: false,
+        initial: false,
+      });
     } catch (cause) {
       notify((cause as Error).message, { kind: 'error' });
     } finally {
@@ -490,7 +761,14 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
             type="button"
             size="sm"
             variant="outline"
-            onClick={() => void load()}
+            onClick={() =>
+              void loadList({
+                query: debouncedQuery,
+                page,
+                preferredSelected: '',
+                initial: true,
+              })
+            }
             disabled={loading}
           >
             <RotateCcw className={cn('mr-1.5 h-3.5 w-3.5', loading && 'animate-spin')} />
@@ -527,24 +805,28 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
       </>
     );
 
-  const filtered = state.rules.filter(item =>
-    `${item.key} ${item.value} ${item.division}`.toLowerCase().includes(query.toLowerCase()),
-  );
-  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const pageCount = state.pageCount;
   const currentPage = Math.min(page, pageCount);
-  const pageItems = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const pageItems = state.rules;
+  const filteredTotal = state.filteredRules;
 
   const goToPage = async (next: number) => {
     if (next === currentPage || !(await discardRule())) return;
     setCreating(false);
+    setSelected('');
+    satisfiedListKeyRef.current = `${scopeKey}:${debouncedQuery}:${next}`;
     setPage(next);
-    setSelected(filtered[(next - 1) * PAGE_SIZE]?.key || '');
     listRef.current?.scrollTo({ top: 0 });
+    void loadList({
+      query: debouncedQuery,
+      page: next,
+      preferredSelected: '',
+      preserveEditor: false,
+      preserveDefaults: defaultsDirty,
+      initial: false,
+    });
   };
 
-  const packageRuleMatches = state.rules.filter(item =>
-    `${item.key} ${item.value}`.toLowerCase().includes(packageQuery.toLowerCase()),
-  );
   const toggleExport = (key: string) =>
     setExportKeys(current =>
       current.includes(key) ? current.filter(item => item !== key) : [...current, key],
@@ -567,9 +849,11 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
               size="sm"
               variant="outline"
               onClick={() => void refresh()}
-              disabled={busy}
+              disabled={busy || listLoading}
             >
-              <RotateCcw className={cn('mr-1.5 h-3.5 w-3.5', loading && 'animate-spin')} />
+              <RotateCcw
+                className={cn('mr-1.5 h-3.5 w-3.5', (loading || listLoading) && 'animate-spin')}
+              />
               {t('chance.reload')}
             </Button>
           </div>
@@ -583,7 +867,7 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
         >
           {(
             [
-              ['rules', t('chance.tab.rules', { count: state.rules.length })],
+              ['rules', t('chance.tab.rules', { count: state.totalRules })],
               ['packages', t('chance.tab.packages', { count: state.packages.length })],
               ['defaults', t('chance.tab.defaults')],
             ] as const
@@ -658,12 +942,16 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
                 placeholder={t('chance.rules.searchPlaceholder')}
               />
               <div className="font-mono text-xs tabular-nums text-muted-foreground">
-                {t('chance.rules.count', { shown: filtered.length, total: state.rules.length })}
+                {t('chance.rules.count', { shown: filteredTotal, total: state.totalRules })}
               </div>
             </div>
             <div
               ref={listRef}
-              className="max-h-[300px] flex-1 divide-y divide-border overflow-y-auto sm:max-h-[380px] lg:max-h-[650px]"
+              className={cn(
+                'max-h-[300px] flex-1 divide-y divide-border overflow-y-auto transition-opacity ' +
+                  'sm:max-h-[380px] lg:max-h-[650px]',
+                listLoading && 'opacity-60',
+              )}
             >
               {pageItems.length ? (
                 pageItems.map(item => {
@@ -693,12 +981,14 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
                           {matchTypeLabels[item.matchType]} / {matchPlaceLabels[item.matchPlace]}
                         </span>
                         <span className="min-w-0 flex-1 truncate opacity-85">
-                          {item.value || t('replies.emptyReply')}
+                          {item.preview || t('replies.emptyReply')}
                         </span>
                       </div>
                     </button>
                   );
                 })
+              ) : listLoading ? (
+                <Busy />
               ) : (
                 <Empty
                   className="border-0 bg-transparent"
@@ -708,20 +998,20 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-bar/40 px-3 py-2 text-xs text-muted-foreground">
               <span className="font-mono tabular-nums">
-                {filtered.length
+                {filteredTotal
                   ? `${(currentPage - 1) * PAGE_SIZE + 1}–${Math.min(
                       currentPage * PAGE_SIZE,
-                      filtered.length,
+                      filteredTotal,
                     )}`
                   : '0'}{' '}
-                / {filtered.length}
+                / {filteredTotal}
               </span>
               <div className="flex flex-wrap items-center gap-1.5">
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
-                  disabled={currentPage <= 1}
+                  disabled={currentPage <= 1 || listLoading}
                   onClick={() => void goToPage(currentPage - 1)}
                 >
                   {t('common.prevPage')}
@@ -742,7 +1032,7 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
                   type="button"
                   size="sm"
                   variant="outline"
-                  disabled={currentPage >= pageCount}
+                  disabled={currentPage >= pageCount || listLoading}
                   onClick={() => void goToPage(currentPage + 1)}
                 >
                   {t('common.nextPage')}
@@ -755,14 +1045,16 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
             ref={editorRef}
             className="flex min-w-0 scroll-mt-28 flex-col overflow-hidden rounded-lg border border-border bg-card"
           >
-            {creating || active ? (
+            {ruleLoading && !creating ? (
+              <Busy className="min-h-[320px] flex-1" />
+            ) : creating || activeRule ? (
               <>
                 <PanelBar
                   title={
                     creating ? (
                       t('chance.rules.creatingTitle')
                     ) : (
-                      <span className="break-all font-mono">{active?.key}</span>
+                      <span className="break-all font-mono">{activeRule?.key}</span>
                     )
                   }
                   meta={creating ? t('chance.rules.creatingBadge') : t('chance.rules.editingBadge')}
@@ -864,7 +1156,7 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
                   </div>
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3.5">
                     <div>
-                      {!creating && active && (
+                      {!creating && activeRule && (
                         <Button
                           type="button"
                           variant="outline"
@@ -1081,11 +1373,10 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
                   type="button"
                   size="sm"
                   variant="outline"
+                  disabled={packageRulesLoading}
                   onClick={() =>
                     setExportKeys(current =>
-                      Array.from(
-                        new Set([...current, ...packageRuleMatches.map(item => item.key)]),
-                      ),
+                      Array.from(new Set([...current, ...packageRules.map(item => item.key)])),
                     )
                   }
                 >
@@ -1100,9 +1391,15 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
                   {t('action.clear')}
                 </Button>
               </div>
-              <div className="mt-3 max-h-64 divide-y divide-border overflow-y-auto rounded-sm border border-border bg-background">
-                {packageRuleMatches.length ? (
-                  packageRuleMatches.map(item => (
+              <div
+                className={cn(
+                  'mt-3 max-h-64 divide-y divide-border overflow-y-auto rounded-sm border ' +
+                    'border-border bg-background transition-opacity',
+                  packageRulesLoading && 'opacity-60',
+                )}
+              >
+                {packageRules.length ? (
+                  packageRules.map(item => (
                     <div
                       key={item.key}
                       className="flex items-center justify-between gap-3 px-3 py-2 transition-colors hover:bg-accent/30"
@@ -1122,6 +1419,8 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
                       </span>
                     </div>
                   ))
+                ) : packageRulesLoading ? (
+                  <Busy className="min-h-32" />
                 ) : (
                   <Empty
                     className="border-0 bg-transparent"

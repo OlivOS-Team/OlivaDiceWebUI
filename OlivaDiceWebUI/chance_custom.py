@@ -10,6 +10,7 @@ import hashlib
 import importlib
 import io
 import json
+import math
 import re
 import threading
 import zipfile
@@ -167,6 +168,35 @@ def _package_summary(name, value):
             'ruleCount': len(data) if isinstance(data, dict) else 0}
 
 
+def _normalize_rule_record(stored_key, raw):
+    try:
+        priority = int(raw.get('priority', 0))
+    except (TypeError, ValueError):
+        priority = 0
+    return {
+        'key': str(raw.get('key', stored_key)),
+        'division': str(raw.get('division', '1')),
+        'matchType': str(raw.get('matchType', 'full')),
+        'matchPlace': str(raw.get('matchPlace', '3')),
+        'priority': priority,
+        'value': str(raw.get('value', '')),
+    }
+
+
+def _default_list(value, defaults, bot):
+    global_defaults = value['defaultVar'].get('unity', {})
+    result = []
+    for key in DEFAULT_KEYS:
+        own = str(defaults.get(key, ''))
+        inherited = str(global_defaults.get(key, '')) if isinstance(global_defaults, dict) else ''
+        result.append({
+            'key': key, 'label': DEFAULT_LABELS[key], 'value': own,
+            'effective': own if bot == 'unity' or own else inherited,
+            'inherited': bot != 'unity' and not own,
+        })
+    return result
+
+
 def snapshot(proc, bot):
     module = _module(proc, required=False)
     if module is None:
@@ -181,35 +211,133 @@ def snapshot(proc, bot):
             return {'available': True, 'writable': False, 'version': _version(module),
                     'dataVersion': module.load.dictCustomData.get('dataVersion'), 'revision': '',
                     'rules': [], 'defaults': [], 'packages': [], 'reason': str(exc)}
-        rule_list = []
-        for stored_key, raw in rules.items():
-            if not isinstance(raw, dict):
-                continue
-            item = copy.deepcopy(raw)
-            item['key'] = str(item.get('key', stored_key))
-            item['division'] = str(item.get('division', '1'))
-            item['matchType'] = str(item.get('matchType', 'full'))
-            item['matchPlace'] = str(item.get('matchPlace', '3'))
-            try:
-                item['priority'] = int(item.get('priority', 0))
-            except (TypeError, ValueError):
-                item['priority'] = 0
-            item['value'] = str(item.get('value', ''))
-            rule_list.append(item)
+        rule_list = [
+            _normalize_rule_record(stored_key, raw)
+            for stored_key, raw in rules.items()
+            if isinstance(raw, dict)
+        ]
         rule_list.sort(key=lambda item: (-item['priority'], item['key']))
-        global_defaults = value['defaultVar'].get('unity', {})
-        default_list = []
-        for key in DEFAULT_KEYS:
-            own = str(defaults.get(key, ''))
-            inherited = str(global_defaults.get(key, '')) if isinstance(global_defaults, dict) else ''
-            default_list.append({'key': key, 'label': DEFAULT_LABELS[key], 'value': own,
-                                 'effective': own if bot == 'unity' or own else inherited,
-                                 'inherited': bot != 'unity' and not own})
         return {'available': True, 'writable': True, 'version': _version(module),
                 'dataVersion': value['dataVersion'], 'revision': _revision(rules, defaults, packages),
-                'rules': rule_list, 'defaults': default_list,
+                'rules': rule_list, 'defaults': _default_list(value, defaults, bot),
                 'packages': [_package_summary(name, package)
                              for name, package in sorted(packages.items())], 'reason': ''}
+
+
+def list_view(proc, bot, query='', page=1, page_size=100, selected='', locate_selected=False):
+    module = _module(proc, required=False)
+    if module is None:
+        return {'available': False, 'version': '', 'dataVersion': None, 'revision': '',
+                'totalRules': 0, 'filteredRules': 0, 'page': 1, 'pageCount': 1,
+                'rules': [], 'selectedRule': None, 'defaults': [], 'packages': [],
+                'reason': 'OlivOS 当前未加载 ChanceCustom 插件。'}
+    q = query.lower() if isinstance(query, str) else ''
+    try:
+        size = max(1, min(500, int(page_size)))
+    except (TypeError, ValueError):
+        size = 100
+    try:
+        req_page = max(1, int(page))
+    except (TypeError, ValueError):
+        req_page = 1
+    with _lock:
+        try:
+            value = _state(module)
+            rules, defaults, packages = _scope(value, bot)
+        except service.InvalidInput as exc:
+            return {'available': True, 'writable': False, 'version': _version(module),
+                    'dataVersion': module.load.dictCustomData.get('dataVersion'), 'revision': '',
+                    'totalRules': 0, 'filteredRules': 0, 'page': 1, 'pageCount': 1,
+                    'rules': [], 'selectedRule': None, 'defaults': [], 'packages': [],
+                    'reason': str(exc)}
+        all_records = [
+            _normalize_rule_record(stored_key, raw)
+            for stored_key, raw in rules.items()
+            if isinstance(raw, dict)
+        ]
+        all_records.sort(key=lambda item: (-item['priority'], item['key']))
+        if q:
+            matched = [
+                item for item in all_records
+                if q in '{} {} {}'.format(item['key'], item['value'], item['division']).lower()
+            ]
+        else:
+            matched = all_records
+        if locate_selected and isinstance(selected, str) and selected:
+            for index, item in enumerate(matched):
+                if item['key'] == selected:
+                    req_page = index // size + 1
+                    break
+        page_count = max(1, math.ceil(len(matched) / size))
+        current_page = min(req_page, page_count)
+        start = (current_page - 1) * size
+        page_records = matched[start:start + size]
+        summaries = [
+            {
+                'key': item['key'],
+                'matchType': item['matchType'],
+                'matchPlace': item['matchPlace'],
+                'priority': item['priority'],
+                'preview': item['value'][:120],
+            }
+            for item in page_records
+        ]
+        selected_rule = None
+        if isinstance(selected, str) and selected:
+            raw = rules.get(selected)
+            if isinstance(raw, dict):
+                selected_rule = _normalize_rule_record(selected, raw)
+            else:
+                selected_rule = next((item for item in all_records if item['key'] == selected), None)
+        if selected_rule is None and page_records:
+            selected_rule = page_records[0]
+        return {
+            'available': True, 'writable': True, 'version': _version(module),
+            'dataVersion': value['dataVersion'], 'revision': _revision(rules, defaults, packages),
+            'totalRules': len(all_records), 'filteredRules': len(matched),
+            'page': current_page, 'pageCount': page_count,
+            'rules': summaries, 'selectedRule': selected_rule,
+            'defaults': _default_list(value, defaults, bot),
+            'packages': [_package_summary(name, package)
+                         for name, package in sorted(packages.items())],
+            'reason': '',
+        }
+
+
+def get_rule(proc, bot, key):
+    if not isinstance(key, str) or not key:
+        raise service.InvalidInput('回复规则不存在，请刷新后重试')
+    module = _module(proc)
+    with _lock:
+        value = _state(module)
+        rules, _, _ = _scope(value, bot)
+        raw = rules.get(key)
+        if isinstance(raw, dict):
+            return _normalize_rule_record(key, raw)
+        for stored_key, item in rules.items():
+            if isinstance(item, dict) and str(item.get('key', stored_key)) == key:
+                return _normalize_rule_record(stored_key, item)
+        raise service.InvalidInput('回复规则不存在，请刷新后重试')
+
+
+def rule_keys(proc, bot, query=''):
+    module = _module(proc)
+    q = query.lower() if isinstance(query, str) else ''
+    with _lock:
+        value = _state(module)
+        rules, _, _ = _scope(value, bot)
+        records = [
+            _normalize_rule_record(stored_key, raw)
+            for stored_key, raw in rules.items()
+            if isinstance(raw, dict)
+        ]
+        records.sort(key=lambda item: (-item['priority'], item['key']))
+        if q:
+            records = [
+                item for item in records
+                if q in '{} {}'.format(item['key'], item['value']).lower()
+            ]
+        return [{'key': item['key'], 'matchType': item['matchType']} for item in records]
 
 
 def _mutate(proc, bot, expected_revision, callback):
@@ -219,20 +347,36 @@ def _mutate(proc, bot, expected_revision, callback):
         rules, defaults, packages = _scope(value, bot)
         if expected_revision and expected_revision != _revision(rules, defaults, packages):
             raise service.InvalidInput('配置已被其他窗口修改，请刷新后重试')
-        before = copy.deepcopy(value)
+        had_rules = bot in value['data']
+        had_defaults = bot in value['defaultVar']
+        had_packages = bot in value['ccpkList']
+        prev_rules = copy.deepcopy(rules) if had_rules else None
+        prev_defaults = copy.deepcopy(defaults) if had_defaults else None
+        prev_packages = copy.deepcopy(packages) if had_packages else None
         value['data'].setdefault(bot, rules)
         value['defaultVar'].setdefault(bot, defaults)
         value['ccpkList'].setdefault(bot, packages)
+        def _rollback():
+            if had_rules:
+                value['data'][bot] = prev_rules
+            else:
+                value['data'].pop(bot, None)
+            if had_defaults:
+                value['defaultVar'][bot] = prev_defaults
+            else:
+                value['defaultVar'].pop(bot, None)
+            if had_packages:
+                value['ccpkList'][bot] = prev_packages
+            else:
+                value['ccpkList'].pop(bot, None)
         try:
             result = callback(value['data'][bot], value['defaultVar'][bot], value['ccpkList'][bot])
             module.load.saveCustomData()
         except service.InvalidInput:
-            value.clear()
-            value.update(before)
+            _rollback()
             raise
         except Exception:
-            value.clear()
-            value.update(before)
+            _rollback()
             raise service.InvalidInput('ChanceCustom 保存失败，请查看 OlivOS 日志') from None
         return result
 

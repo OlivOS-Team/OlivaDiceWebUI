@@ -941,6 +941,128 @@ class WebUITest(unittest.TestCase):
         with self.assertRaises(service.InvalidInput):
             bridge.request(proc, {'method': 'GET', 'path': '/api/server-config'})
 
+    def test_paginated_lightweight_list_and_item_routes(self):
+        proc = FakeProc()
+        # Help list + item + create duplicate protection + help_defaults dir cache
+        help_dir = Path(self.temp_dir.name) / 'unity' / 'extend' / 'helpdoc'
+        help_dir.mkdir(parents=True, exist_ok=True)
+        (help_dir / 'ext.json').write_text(
+            json.dumps({'helpdoc': {'扩展词': '默认扩展说明'}}, ensure_ascii=False),
+            encoding='utf-8',
+        )
+        self.fake.helpDocData.dictHelpDoc['bot-1'].update({
+            '扩展词': '默认扩展说明',
+            '自建词': '自建内容',
+        })
+        self.fake.helpDocData.dictHelpDocDefault['bot-1']['自建词'] = '自建内容'
+        listed = bridge.request(proc, {'method': 'GET', 'path': '/api/help/list?bot=bot-1&limit=2'})
+        self.assertEqual(listed['total'], 3)
+        self.assertEqual(listed['shown'], 3)
+        self.assertTrue(listed['truncated'])
+        self.assertEqual(len(listed['items']), 2)
+        self.assertNotIn('value', listed['items'][0])
+        self.assertEqual(listed['selectedItem']['key'], listed['items'][0]['key'])
+        fetched = bridge.request(proc, {'method': 'GET', 'path': '/api/help/item?bot=bot-1&key=%E8%87%AA%E5%BB%BA%E8%AF%8D'})
+        self.assertEqual(fetched['doc']['value'], '自建内容')
+        with self.assertRaisesRegex(service.InvalidInput, '已存在'):
+            bridge.request(proc, {'method': 'POST', 'path': '/api/help',
+                                  'data': {'bot': 'bot-1', 'key': '自建词', 'value': '重复', 'create': True}})
+
+        # Replies list + item + locate without full registry snapshot
+        self.fake.msgCustom.dictStrCustomDict['bot-1'].update({'strA': '甲', 'strB': '乙', 'strC': '丙'})
+        with patch.object(service.reply_fields.REGISTRY, 'snapshot',
+                          side_effect=AssertionError('reply_list should not deep-copy full registry')):
+            rlist = bridge.request(
+                proc,
+                {'method': 'GET', 'path': '/api/replies/list?bot=bot-1&pageSize=2&selected=strC&locate=1'},
+            )
+            self.assertEqual(rlist['total'], 4)
+            self.assertEqual(rlist['page'], 2)
+            self.assertEqual(rlist['pageCount'], 2)
+            self.assertEqual(rlist['selectedItem']['key'], 'strC')
+            self.assertNotIn('field_metadata', rlist['items'][0])
+            ritem = bridge.request(proc, {'method': 'GET', 'path': '/api/replies/item?bot=bot-1&key=strHello'})
+            self.assertEqual(ritem['item']['value'], '你好')
+
+        # Censor list + file + compact mutation
+        censor_words = {'unity': [f'词{i:03d}' for i in range(15)], 'bot-1': []}
+        censor_files = [{'name': 'lib.txt', 'lines': [f'行{i}' for i in range(10)], 'count': 10}]
+        self.fake.censorAPI = types.SimpleNamespace(
+            getCensorSnapshot=lambda bot: {
+                'config': list(censor_words.get(bot, [])),
+                'fromFiles': ['行0'],
+                'files': censor_files,
+            },
+            getConfigList=lambda bot: list(censor_words.get(bot, [])),
+            setConfigList=lambda bot, items: censor_words.__setitem__(bot, list(items)),
+            rebuildCensorByHash=lambda bot: None,
+            normalizeCensorWord=lambda value: value.strip() if isinstance(value, str) and value.strip() else None,
+            normalizeCensorWordList=lambda values: [v.strip() for v in values if isinstance(v, str) and v.strip()],
+            summarizeCensorAdds=lambda current, raw: {
+                'total': len(raw), 'success': len(raw), 'failed': 0,
+                'accepted': list(raw), 'failures': [],
+            },
+        )
+        clist = bridge.request(proc, {'method': 'GET', 'path': '/api/censor/list?bot=unity&page=2&pageSize=5'})
+        self.assertEqual(clist['count'], 15)
+        self.assertEqual(clist['pageCount'], 3)
+        self.assertEqual(len(clist['words']), 5)
+        self.assertEqual(clist['fileSummaries'], [{'name': 'lib.txt', 'count': 10}])
+        cfile = bridge.request(proc, {'method': 'GET', 'path': '/api/censor/file?bot=unity&name=lib.txt&limit=3'})
+        self.assertEqual(cfile['lines'], ['行0', '行1', '行2'])
+        self.assertTrue(cfile['truncated'])
+        added = bridge.request(proc, {'method': 'POST', 'path': '/api/censor',
+                                      'data': {'bot': 'unity', 'action': 'add', 'words': ['新词'],
+                                               'compact': True, 'page': 1, 'pageSize': 5}})
+        self.assertEqual(added['value']['count'], 16)
+        self.assertEqual(len(added['value']['words']), 5)
+        self.assertEqual(added['value']['report']['success'], 1)
+
+        # ChanceCustom list + rule + rule-keys
+        chance = types.ModuleType('ChanceCustom')
+        chance.main = types.SimpleNamespace(version='0.2.26')
+        chance.load = types.SimpleNamespace(
+            dictCustomData={
+                'dataVersion': 2,
+                'data': {'unity': {
+                    '规则甲': {'key': '规则甲', 'division': '1', 'matchType': 'full', 'matchPlace': '3', 'priority': 10, 'value': '甲内容'},
+                    '规则乙': {'key': '规则乙', 'division': '1', 'matchType': 'contain', 'matchPlace': '1', 'priority': 5, 'value': '乙内容'},
+                    '规则丙': {'key': '规则丙', 'division': '1', 'matchType': 'reg', 'matchPlace': '2', 'priority': 1, 'value': '丙内容'},
+                }},
+                'defaultVar': {'unity': {}},
+                'ccpkList': {'unity': {}},
+            },
+            saveCustomData=lambda: None,
+        )
+        previous_chance = sys.modules.get('ChanceCustom')
+        sys.modules['ChanceCustom'] = chance
+        try:
+            cc_proc = FakeProc()
+            cc_proc.get_plugin_list = lambda: ['OlivaDiceCore', 'ChanceCustom']
+            cc_list = bridge.request(
+                cc_proc,
+                {'method': 'GET', 'path': '/api/chance-custom/list?bot=unity&pageSize=2&selected=%E8%A7%84%E5%88%99%E4%B8%99&locate=1'},
+            )
+            self.assertEqual(cc_list['totalRules'], 3)
+            self.assertEqual(cc_list['page'], 2)
+            self.assertEqual(cc_list['selectedRule']['value'], '丙内容')
+            self.assertNotIn('value', cc_list['rules'][0])
+            cc_rule = bridge.request(
+                cc_proc,
+                {'method': 'GET', 'path': '/api/chance-custom/rule?bot=unity&key=%E8%A7%84%E5%88%99%E7%94%B2'},
+            )
+            self.assertEqual(cc_rule['rule']['value'], '甲内容')
+            cc_keys = bridge.request(
+                cc_proc,
+                {'method': 'GET', 'path': '/api/chance-custom/rule-keys?bot=unity&q=%E4%B9%99'},
+            )
+            self.assertEqual(cc_keys['rules'], [{'key': '规则乙', 'matchType': 'contain'}])
+        finally:
+            if previous_chance is None:
+                sys.modules.pop('ChanceCustom', None)
+            else:
+                sys.modules['ChanceCustom'] = previous_chance
+
     def test_chunked_request_and_deck_upload(self):
         context = {'session': 'session-1'}
         raw_request = json.dumps({
