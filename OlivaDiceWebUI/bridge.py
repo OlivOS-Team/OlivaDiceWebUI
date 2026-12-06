@@ -157,6 +157,14 @@ def _get(proc, path, query):
         return {'path': deck_management.deck_folder(proc, bot_hash)}
     if path == '/api/deck-market':
         return deck_management.market(proc, query.get('refresh', ['0'])[0] == '1')
+    if path == '/api/deck-market/list':
+        return deck_management.market_list(
+            proc,
+            refresh=query.get('refresh', ['0'])[0] == '1',
+            query=query.get('q', [''])[0],
+            page=query.get('page', ['1'])[0],
+            page_size=query.get('pageSize', ['100'])[0],
+        )
     if path == '/api/chance-custom':
         return chance_custom.snapshot(proc, bot_hash)
     if path == '/api/chance-custom/list':

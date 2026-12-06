@@ -1067,6 +1067,35 @@ class WebUITest(unittest.TestCase):
             else:
                 sys.modules['ChanceCustom'] = previous_chance
 
+        # Deck market paginated list
+        odyssey = types.ModuleType('OlivaDiceOdyssey')
+        odyssey.webTool = types.SimpleNamespace(gExtiverseDeck={
+            'classic': [
+                {'name': f'牌堆{i:02d}', 'author': 'A', 'version': '1.0', 'desc': f'说明{i}'}
+                for i in range(5)
+            ],
+        })
+        odyssey.cnmodsData = types.SimpleNamespace(strExtiverseDeckMain='https://example.test/decks.json')
+        previous_odyssey = sys.modules.get('OlivaDiceOdyssey')
+        sys.modules['OlivaDiceOdyssey'] = odyssey
+        try:
+            od_proc = FakeProc()
+            od_proc.get_plugin_list = lambda: ['OlivaDiceCore', 'OlivaDiceOdyssey']
+            mlist = bridge.request(
+                od_proc,
+                {'method': 'GET', 'path': '/api/deck-market/list?page=2&pageSize=2'},
+            )
+            self.assertTrue(mlist['available'])
+            self.assertEqual(mlist['total'], 5)
+            self.assertEqual(mlist['page'], 2)
+            self.assertEqual(mlist['pageCount'], 3)
+            self.assertEqual([item['name'] for item in mlist['decks']], ['牌堆02', '牌堆03'])
+        finally:
+            if previous_odyssey is None:
+                sys.modules.pop('OlivaDiceOdyssey', None)
+            else:
+                sys.modules['OlivaDiceOdyssey'] = previous_odyssey
+
     def test_chunked_request_and_deck_upload(self):
         context = {'session': 'session-1'}
         raw_request = json.dumps({

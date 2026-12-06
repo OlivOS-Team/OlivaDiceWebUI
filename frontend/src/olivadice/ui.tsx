@@ -719,6 +719,7 @@ export function PaginationBar({
   pageSize = DEFAULT_PAGE_SIZE,
   disabled = false,
   ariaLabel,
+  className,
   onPageChange,
 }: {
   page: number;
@@ -727,6 +728,7 @@ export function PaginationBar({
   pageSize?: number;
   disabled?: boolean;
   ariaLabel?: string;
+  className?: string;
   onPageChange: (nextPage: number) => boolean | void | Promise<boolean | void>;
 }) {
   const { t } = useI18n();
@@ -807,7 +809,13 @@ export function PaginationBar({
   );
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-bar/40 px-3 py-2 text-xs text-muted-foreground">
+    <div
+      className={cn(
+        'flex flex-wrap items-center justify-between gap-2 border-t border-border ' +
+          'bg-bar/40 px-3 py-2 text-xs text-muted-foreground',
+        className,
+      )}
+    >
       <span className="font-mono tabular-nums">
         {total
           ? `${(currentPage - 1) * pageSize + 1}–${Math.min(currentPage * pageSize, total)}`

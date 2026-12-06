@@ -569,6 +569,14 @@ def handler_factory(proc, token):
                     self._send(200, {'path': deck_management.deck_folder(proc, bot_hash)})
                 elif path.path == '/api/deck-market':
                     self._send(200, deck_management.market(proc, query.get('refresh', ['0'])[0] == '1'))
+                elif path.path == '/api/deck-market/list':
+                    self._send(200, deck_management.market_list(
+                        proc,
+                        refresh=query.get('refresh', ['0'])[0] == '1',
+                        query=query.get('q', [''])[0],
+                        page=query.get('page', ['1'])[0],
+                        page_size=query.get('pageSize', ['100'])[0],
+                    ))
                 elif path.path == '/api/chance-custom':
                     self._send(200, chance_custom.snapshot(proc, bot_hash))
                 elif path.path == '/api/chance-custom/list':

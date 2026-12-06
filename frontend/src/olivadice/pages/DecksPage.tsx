@@ -7,7 +7,9 @@ import { useI18n } from '../i18n';
 import type { NotifyFunction } from '../notifications';
 import {
   Busy,
+  DEFAULT_PAGE_SIZE,
   Empty,
+  PaginationBar,
   PanelBar,
   SearchField,
   SectionTitle,
@@ -32,6 +34,16 @@ type MarketEntry = {
   version: string;
   description: string;
 };
+type MarketListState = {
+  available: boolean;
+  total: number;
+  filtered: number;
+  page: number;
+  pageCount: number;
+  decks: MarketEntry[];
+};
+
+const PAGE_SIZE = DEFAULT_PAGE_SIZE;
 
 const kindLabel: Record<string, string> = { classic: 'JSON', yaml: 'YAML', excel: 'Excel' };
 const detectKind = (name: string) =>
@@ -49,9 +61,7 @@ export function DecksPage({ token, bot, notify }: Props) {
   const [tab, setTab] = React.useState<'loaded' | 'files' | 'market'>('loaded');
   const [decks, setDecks] = React.useState<Deck[]>([]);
   const [files, setFiles] = React.useState<FileEntry[]>([]);
-  const [market, setMarket] = React.useState<{ available: boolean; decks: MarketEntry[] } | null>(
-    null,
-  );
+  const [market, setMarket] = React.useState<MarketListState | null>(null);
   const [groupCount, setGroupCount] = React.useState(0);
   const [folder, setFolder] = React.useState('');
   const [scopeChoice, setScopeChoice] = React.useState<{ bot: string; scope: string } | null>(null);
@@ -60,16 +70,30 @@ export function DecksPage({ token, bot, notify }: Props) {
   const [loadingMarket, setLoadingMarket] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [query, setQuery] = React.useState('');
+  const [debouncedQuery, setDebouncedQuery] = React.useState('');
+  const [loadedPage, setLoadedPage] = React.useState(1);
+  const [groupPage, setGroupPage] = React.useState(1);
+  const [filesPage, setFilesPage] = React.useState(1);
+  const [marketPage, setMarketPage] = React.useState(1);
+  const [prevMarketQuery, setPrevMarketQuery] = React.useState('');
   const [uploadKind, setUploadKind] = React.useState<'auto' | 'classic' | 'yaml' | 'excel'>('auto');
   const [selected, setSelected] = React.useState('');
   const fileRef = React.useRef<HTMLInputElement>(null);
+  const deckListRef = React.useRef<HTMLDivElement>(null);
   const detailRef = React.useRef<HTMLDivElement>(null);
   const indexSeqRef = React.useRef(0);
   const filesSeqRef = React.useRef(0);
   const marketSeqRef = React.useRef(0);
+  const marketSatisfiedKeyRef = React.useRef('');
+  const marketInFlightRef = React.useRef(false);
   const mountedRef = React.useRef(true);
   const botRef = React.useRef(bot);
   botRef.current = bot;
+
+  if (prevMarketQuery !== debouncedQuery) {
+    setPrevMarketQuery(debouncedQuery);
+    if (marketPage !== 1) setMarketPage(1);
+  }
 
   const scope = bot === 'unity' ? 'unity' : scopeChoice?.bot === bot ? scopeChoice.scope : bot;
   const scopeRef = React.useRef(scope);
@@ -84,6 +108,15 @@ export function DecksPage({ token, bot, notify }: Props) {
     };
   }, []);
 
+  React.useEffect(() => {
+    if (!query) {
+      setDebouncedQuery('');
+      return;
+    }
+    const timer = window.setTimeout(() => setDebouncedQuery(query), 150);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
   const setScope = React.useCallback((next: string) => setScopeChoice({ bot, scope: next }), [bot]);
 
   const scopeName = scope === 'unity' ? t('shell.scope.shortGlobal') : t('shell.scope.account');
@@ -91,6 +124,7 @@ export function DecksPage({ token, bot, notify }: Props) {
 
   const selectDeck = (name: string) => {
     setSelected(name);
+    setGroupPage(1);
     scrollIntoViewOnMobile(detailRef.current);
   };
 
@@ -142,22 +176,35 @@ export function DecksPage({ token, bot, notify }: Props) {
   );
 
   const loadMarket = React.useCallback(
-    async (refresh = false) => {
+    async (options: { refresh?: boolean; query: string; page: number }) => {
       const seq = ++marketSeqRef.current;
+      marketInFlightRef.current = true;
       setLoadingMarket(true);
       try {
-        const next = await api<{ available: boolean; decks: MarketEntry[] }>(
-          `/api/deck-market${refresh ? '?refresh=1' : ''}`,
+        const params = new URLSearchParams({
+          q: options.query,
+          page: String(options.page),
+          pageSize: String(PAGE_SIZE),
+        });
+        if (options.refresh) params.set('refresh', '1');
+        const next = await api<MarketListState>(
+          `/api/deck-market/list?${params.toString()}`,
           token,
         );
         if (seq !== marketSeqRef.current) return;
+        marketSatisfiedKeyRef.current = `${options.query}:${next.page}`;
         setMarket(next);
+        setMarketPage(next.page);
       } catch (cause) {
         if (seq === marketSeqRef.current) {
+          marketSatisfiedKeyRef.current = '';
           notify((cause as Error).message, { kind: 'error' });
         }
       } finally {
-        if (seq === marketSeqRef.current) setLoadingMarket(false);
+        if (seq === marketSeqRef.current) {
+          marketInFlightRef.current = false;
+          setLoadingMarket(false);
+        }
       }
     },
     [token, notify],
@@ -167,8 +214,11 @@ export function DecksPage({ token, bot, notify }: Props) {
     setDecks([]);
     setGroupCount(0);
     setSelected('');
+    setLoadedPage(1);
+    setGroupPage(1);
     setFiles([]);
     setFolder('');
+    setFilesPage(1);
     void loadIndex();
     return () => {
       indexSeqRef.current += 1;
@@ -178,6 +228,7 @@ export function DecksPage({ token, bot, notify }: Props) {
   React.useEffect(() => {
     setFiles([]);
     setFolder('');
+    setFilesPage(1);
     filesSeqRef.current += 1;
     if (tab !== 'files') {
       setLoadingFiles(false);
@@ -190,17 +241,35 @@ export function DecksPage({ token, bot, notify }: Props) {
   }, [tab, scope, bot, loadFiles]);
 
   React.useEffect(() => {
-    if (tab === 'market' && market === null) {
-      void loadMarket();
+    if (tab !== 'market') {
+      if (marketInFlightRef.current) {
+        marketSeqRef.current += 1;
+        marketInFlightRef.current = false;
+        marketSatisfiedKeyRef.current = '';
+        setLoadingMarket(false);
+      }
+      return;
     }
-  }, [tab, market, loadMarket]);
+    const key = `${debouncedQuery}:${marketPage}`;
+    if (marketSatisfiedKeyRef.current === key) return;
+    void loadMarket({ query: debouncedQuery, page: marketPage });
+  }, [tab, debouncedQuery, marketPage, loadMarket]);
 
   React.useEffect(
     () => () => {
       marketSeqRef.current += 1;
+      marketInFlightRef.current = false;
     },
     [],
   );
+
+  const refreshMarket = () => {
+    marketSatisfiedKeyRef.current = `${query}:1`;
+    setDebouncedQuery(query);
+    setPrevMarketQuery(query);
+    setMarketPage(1);
+    void loadMarket({ refresh: true, query, page: 1 });
+  };
 
   const reload = async () => {
     const requestBot = bot;
@@ -329,6 +398,8 @@ export function DecksPage({ token, bot, notify }: Props) {
       if (!mountedRef.current || botRef.current !== requestBot) return;
       setTab('loaded');
       setQuery('');
+      setDebouncedQuery('');
+      setLoadedPage(1);
       await loadIndex();
     } catch (cause) {
       notify((cause as Error).message, { kind: 'error' });
@@ -342,12 +413,43 @@ export function DecksPage({ token, bot, notify }: Props) {
       .toLowerCase()
       .includes(query.toLowerCase()),
   );
-  const active = decks.find(deck => deck.name === selected);
-  const marketFiltered = (market?.decks || []).filter(entry =>
-    `${entry.name} ${entry.author} ${entry.description}`
-      .toLowerCase()
-      .includes(query.toLowerCase()),
+  const loadedPageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const currentLoadedPage = Math.min(loadedPage, loadedPageCount);
+  const loadedPageItems = filtered.slice(
+    (currentLoadedPage - 1) * PAGE_SIZE,
+    currentLoadedPage * PAGE_SIZE,
   );
+
+  const active = decks.find(deck => deck.name === selected);
+  const activeGroups = active?.groups || [];
+  const groupPageCount = Math.max(1, Math.ceil(activeGroups.length / PAGE_SIZE));
+  const currentGroupPage = Math.min(groupPage, groupPageCount);
+  const groupPageItems = activeGroups.slice(
+    (currentGroupPage - 1) * PAGE_SIZE,
+    currentGroupPage * PAGE_SIZE,
+  );
+
+  const filesPageCount = Math.max(1, Math.ceil(files.length / PAGE_SIZE));
+  const currentFilesPage = Math.min(filesPage, filesPageCount);
+  const filePageItems = files.slice(
+    (currentFilesPage - 1) * PAGE_SIZE,
+    currentFilesPage * PAGE_SIZE,
+  );
+
+  const marketItems = market?.decks || [];
+  const marketFilteredCount = market?.filtered ?? 0;
+  const marketPageCount = market?.pageCount ?? 1;
+  const currentMarketPage = market?.page ?? marketPage;
+
+  const goToLoadedPage = (nextPage: number) => {
+    setLoadedPage(nextPage);
+    const first = filtered[(nextPage - 1) * PAGE_SIZE];
+    if (first) {
+      setSelected(first.name);
+      setGroupPage(1);
+    }
+    if (deckListRef.current) deckListRef.current.scrollTop = 0;
+  };
 
   return (
     <>
@@ -388,6 +490,9 @@ export function DecksPage({ token, bot, notify }: Props) {
               onClick={() => {
                 setTab(id);
                 setQuery('');
+                setDebouncedQuery('');
+                setLoadedPage(1);
+                setMarketPage(1);
               }}
               className={cn(
                 'shrink-0 whitespace-nowrap border-b-2 px-4 py-2 text-sm transition-colors ' +
@@ -437,7 +542,10 @@ export function DecksPage({ token, bot, notify }: Props) {
             <div className="mb-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
               <SearchField
                 value={query}
-                onChange={setQuery}
+                onChange={value => {
+                  setQuery(value);
+                  setLoadedPage(1);
+                }}
                 placeholder={t('decks.loaded.searchPlaceholder')}
               />
               <div className="flex items-center rounded-sm border border-border bg-bar/50 px-3 py-2 font-mono text-xs tabular-nums text-muted-foreground">
@@ -455,9 +563,12 @@ export function DecksPage({ token, bot, notify }: Props) {
                     </span>
                   }
                 />
-                <div className="max-h-[280px] flex-1 divide-y divide-border overflow-y-auto sm:max-h-[360px] lg:max-h-[620px]">
-                  {filtered.length ? (
-                    filtered.map(deck => {
+                <div
+                  ref={deckListRef}
+                  className="max-h-[280px] flex-1 divide-y divide-border overflow-y-auto sm:max-h-[360px] lg:max-h-[620px]"
+                >
+                  {loadedPageItems.length ? (
+                    loadedPageItems.map(deck => {
                       const isSelected = selected === deck.name;
                       return (
                         <button
@@ -495,6 +606,13 @@ export function DecksPage({ token, bot, notify }: Props) {
                     />
                   )}
                 </div>
+                <PaginationBar
+                  page={currentLoadedPage}
+                  pageCount={loadedPageCount}
+                  total={filtered.length}
+                  pageSize={PAGE_SIZE}
+                  onPageChange={goToLoadedPage}
+                />
               </div>
               <div
                 ref={detailRef}
@@ -511,9 +629,9 @@ export function DecksPage({ token, bot, notify }: Props) {
                       <div className="mb-3 text-xs font-medium text-muted-foreground">
                         {t('decks.loaded.groupsTitle')}
                       </div>
-                      {active.groups.length ? (
+                      {groupPageItems.length ? (
                         <div className="flex flex-wrap gap-1.5">
-                          {active.groups.map(group => (
+                          {groupPageItems.map(group => (
                             <span
                               key={group}
                               className="break-all rounded-sm border border-border bg-muted/50 px-2.5 py-1 font-mono text-xs text-foreground"
@@ -536,6 +654,15 @@ export function DecksPage({ token, bot, notify }: Props) {
                     />
                   )}
                 </div>
+                {active && (
+                  <PaginationBar
+                    page={currentGroupPage}
+                    pageCount={groupPageCount}
+                    total={activeGroups.length}
+                    pageSize={PAGE_SIZE}
+                    onPageChange={setGroupPage}
+                  />
+                )}
               </div>
             </div>
           </>
@@ -594,49 +721,59 @@ export function DecksPage({ token, bot, notify }: Props) {
                 {t('decks.files.refresh')}
               </Button>
             </div>
-            {files.length ? (
-              <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
-                {files.map(file => (
-                  <div
-                    key={`${file.kind}:${file.name}`}
-                    className="flex min-w-0 items-start gap-3 rounded-lg border border-border bg-card p-3.5"
-                  >
-                    <Files className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-                    <div className="min-w-0 flex-1">
-                      <div className="break-all font-mono text-sm font-medium text-foreground">
-                        {file.name}
-                      </div>
-                      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-xs tabular-nums text-muted-foreground">
-                        <span>{kindLabel[file.kind] || file.kind}</span>
-                        <span>{(file.size / 1024).toFixed(1)} KiB</span>
-                      </div>
-                      <div
-                        className="mt-2 font-mono text-xs font-medium tabular-nums"
-                        style={{
-                          color: file.loaded
-                            ? 'hsl(var(--status-success))'
-                            : 'hsl(var(--status-warning))',
-                        }}
-                      >
-                        {file.loaded
-                          ? t('decks.files.loadedStatus', { count: file.groupCount })
-                          : t('decks.files.unloadedStatus')}
-                      </div>
-                    </div>
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      className="shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                      aria-label={t('decks.files.deleteAria', { name: file.name })}
-                      disabled={busy}
-                      onClick={() => void remove(file)}
+            {filePageItems.length ? (
+              <>
+                <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+                  {filePageItems.map(file => (
+                    <div
+                      key={`${file.kind}:${file.name}`}
+                      className="flex min-w-0 items-start gap-3 rounded-lg border border-border bg-card p-3.5"
                     >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </div>
-                ))}
-              </div>
+                      <Files className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                      <div className="min-w-0 flex-1">
+                        <div className="break-all font-mono text-sm font-medium text-foreground">
+                          {file.name}
+                        </div>
+                        <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-xs tabular-nums text-muted-foreground">
+                          <span>{kindLabel[file.kind] || file.kind}</span>
+                          <span>{(file.size / 1024).toFixed(1)} KiB</span>
+                        </div>
+                        <div
+                          className="mt-2 font-mono text-xs font-medium tabular-nums"
+                          style={{
+                            color: file.loaded
+                              ? 'hsl(var(--status-success))'
+                              : 'hsl(var(--status-warning))',
+                          }}
+                        >
+                          {file.loaded
+                            ? t('decks.files.loadedStatus', { count: file.groupCount })
+                            : t('decks.files.unloadedStatus')}
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                        aria-label={t('decks.files.deleteAria', { name: file.name })}
+                        disabled={busy}
+                        onClick={() => void remove(file)}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+                <PaginationBar
+                  className="mt-3 rounded-lg border"
+                  page={currentFilesPage}
+                  pageCount={filesPageCount}
+                  total={files.length}
+                  pageSize={PAGE_SIZE}
+                  onPageChange={setFilesPage}
+                />
+              </>
             ) : (
               <Empty
                 title={t('decks.files.emptyTitle')}
@@ -647,7 +784,7 @@ export function DecksPage({ token, bot, notify }: Props) {
         ))}
 
       {tab === 'market' &&
-        (loadingMarket ? (
+        (loadingMarket && !market ? (
           <Busy />
         ) : !market?.available ? (
           <Empty
@@ -668,17 +805,22 @@ export function DecksPage({ token, bot, notify }: Props) {
                 type="button"
                 variant="outline"
                 className="shrink-0 self-start sm:self-auto"
-                onClick={() => void loadMarket(true)}
-                disabled={busy}
+                onClick={refreshMarket}
+                disabled={busy || loadingMarket}
               >
-                <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                <RotateCcw className={cn('mr-1.5 h-3.5 w-3.5', loadingMarket && 'animate-spin')} />
                 {t('decks.market.refresh')}
               </Button>
             </div>
-            {marketFiltered.length ? (
+            {marketItems.length ? (
               <>
-                <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
-                  {marketFiltered.slice(0, 200).map(entry => (
+                <div
+                  className={cn(
+                    'grid gap-2 transition-opacity md:grid-cols-2 xl:grid-cols-3',
+                    loadingMarket && 'opacity-60',
+                  )}
+                >
+                  {marketItems.map(entry => (
                     <div
                       key={`${entry.kind}:${entry.name}`}
                       className="flex min-w-0 flex-col justify-between rounded-lg border border-border bg-card p-4"
@@ -715,12 +857,18 @@ export function DecksPage({ token, bot, notify }: Props) {
                     </div>
                   ))}
                 </div>
-                {marketFiltered.length > 200 && (
-                  <div className="mt-2 rounded-sm border border-border bg-bar/40 px-3 py-2 text-center font-mono text-xs tabular-nums text-muted-foreground">
-                    200 / {marketFiltered.length}
-                  </div>
-                )}
+                <PaginationBar
+                  className="mt-3 rounded-lg border"
+                  page={currentMarketPage}
+                  pageCount={marketPageCount}
+                  total={marketFilteredCount}
+                  pageSize={PAGE_SIZE}
+                  disabled={loadingMarket}
+                  onPageChange={setMarketPage}
+                />
               </>
+            ) : loadingMarket ? (
+              <Busy />
             ) : (
               <Empty title={t('decks.market.empty')} />
             )}
