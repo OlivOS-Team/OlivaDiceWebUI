@@ -29,8 +29,10 @@ import type { NotifyFunction } from '../notifications';
 import {
   Busy,
   Checkbox,
+  DEFAULT_PAGE_SIZE,
   Empty,
   InlineAlert,
+  PaginationBar,
   PanelBar,
   SearchField,
   SectionTitle,
@@ -78,7 +80,7 @@ type ChanceListState = {
   reason: string;
 };
 
-const PAGE_SIZE = 100;
+const PAGE_SIZE = DEFAULT_PAGE_SIZE;
 
 const emptyRule = (): ChanceRule => ({
   key: '',
@@ -810,8 +812,8 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
   const pageItems = state.rules;
   const filteredTotal = state.filteredRules;
 
-  const goToPage = async (next: number) => {
-    if (next === currentPage || !(await discardRule())) return;
+  const goToPage = async (next: number): Promise<boolean> => {
+    if (next === currentPage || !(await discardRule())) return false;
     setCreating(false);
     setSelected('');
     satisfiedListKeyRef.current = `${scopeKey}:${debouncedQuery}:${next}`;
@@ -825,6 +827,7 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
       preserveDefaults: defaultsDirty,
       initial: false,
     });
+    return true;
   };
 
   const toggleExport = (key: string) =>
@@ -996,49 +999,15 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
                 />
               )}
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-bar/40 px-3 py-2 text-xs text-muted-foreground">
-              <span className="font-mono tabular-nums">
-                {filteredTotal
-                  ? `${(currentPage - 1) * PAGE_SIZE + 1}–${Math.min(
-                      currentPage * PAGE_SIZE,
-                      filteredTotal,
-                    )}`
-                  : '0'}{' '}
-                / {filteredTotal}
-              </span>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={currentPage <= 1 || listLoading}
-                  onClick={() => void goToPage(currentPage - 1)}
-                >
-                  {t('common.prevPage')}
-                </Button>
-                <Select
-                  ariaLabel={t('chance.rules.pageAria')}
-                  size="sm"
-                  className="min-w-[5.75rem] w-auto font-mono tabular-nums sm:min-w-[6rem]"
-                  placement="top"
-                  value={String(currentPage)}
-                  onChange={value => void goToPage(Number(value))}
-                  options={Array.from({ length: pageCount }, (_, index) => ({
-                    value: String(index + 1),
-                    label: `${index + 1} / ${pageCount}`,
-                  }))}
-                />
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={currentPage >= pageCount || listLoading}
-                  onClick={() => void goToPage(currentPage + 1)}
-                >
-                  {t('common.nextPage')}
-                </Button>
-              </div>
-            </div>
+            <PaginationBar
+              page={currentPage}
+              pageCount={pageCount}
+              total={filteredTotal}
+              pageSize={PAGE_SIZE}
+              disabled={listLoading}
+              ariaLabel={t('chance.rules.pageAria')}
+              onPageChange={goToPage}
+            />
           </div>
 
           <div

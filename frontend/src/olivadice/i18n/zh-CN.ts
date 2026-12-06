@@ -82,6 +82,8 @@ export const zhCN = {
   'common.all': '全部',
   'common.prevPage': '上一页',
   'common.nextPage': '下一页',
+  'common.pageInputAria': '输入页码并回车跳转',
+  'common.pageSelectAria': '选择页码',
   'common.empty': '空',
   'common.offline': '离线',
   'common.on': '开',

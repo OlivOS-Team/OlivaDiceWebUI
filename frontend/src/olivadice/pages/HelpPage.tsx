@@ -10,8 +10,10 @@ import type { NotifyFunction } from '../notifications';
 import {
   Busy,
   Checkbox,
+  DEFAULT_PAGE_SIZE,
   Empty,
   InlineAlert,
+  PaginationBar,
   PanelBar,
   SearchField,
   SectionTitle,
@@ -31,7 +33,8 @@ type HelpSummary = {
 type HelpListResponse = {
   total: number;
   shown: number;
-  truncated: boolean;
+  page: number;
+  pageCount: number;
   items: HelpSummary[];
   selectedItem: HelpDoc | null;
 };
@@ -46,17 +49,26 @@ type Props = {
   returnAccountLabel?: string;
 };
 
-const DISPLAY_CAP = 200;
+const PAGE_SIZE = DEFAULT_PAGE_SIZE;
 const HELP_LIMIT = 20000;
 
-function listPath(bot: string, query: string, status: StatusFilter, selected: string) {
+function listPath(
+  bot: string,
+  query: string,
+  status: StatusFilter,
+  page: number,
+  selected: string,
+  locate: boolean,
+) {
   const params = new URLSearchParams({
     bot,
     q: query,
     status,
-    limit: String(DISPLAY_CAP),
+    page: String(page),
+    pageSize: String(PAGE_SIZE),
   });
   if (selected) params.set('selected', selected);
+  if (locate) params.set('locate', '1');
   return `/api/help/list?${params.toString()}`;
 }
 
@@ -74,7 +86,8 @@ export function HelpPage({
   const [items, setItems] = React.useState<HelpSummary[]>([]);
   const [total, setTotal] = React.useState(0);
   const [shown, setShown] = React.useState(0);
-  const [truncated, setTruncated] = React.useState(false);
+  const [page, setPage] = React.useState(1);
+  const [pageCount, setPageCount] = React.useState(1);
   const [loading, setLoading] = React.useState(true);
   const [listLoading, setListLoading] = React.useState(false);
   const [itemLoading, setItemLoading] = React.useState(false);
@@ -98,6 +111,7 @@ export function HelpPage({
   const selectedRef = React.useRef(selected);
   const creatingRef = React.useRef(creating);
   const hasDraftRef = React.useRef(false);
+  const satisfiedListKeyRef = React.useRef('');
   botRef.current = bot;
   selectedRef.current = selected;
   creatingRef.current = creating;
@@ -129,7 +143,9 @@ export function HelpPage({
     async (options: {
       query: string;
       status: StatusFilter;
+      page: number;
       preferredSelected?: string;
+      locateSelected?: boolean;
       preserveEditor?: boolean;
       initial?: boolean;
     }): Promise<HelpListResponse | null> => {
@@ -144,7 +160,9 @@ export function HelpPage({
             requestBot,
             options.query,
             options.status,
+            options.page,
             keepEditor ? '' : (options.preferredSelected ?? ''),
+            Boolean(options.locateSelected),
           ),
           token,
         );
@@ -154,7 +172,9 @@ export function HelpPage({
         setItems(result.items);
         setTotal(result.total);
         setShown(result.shown);
-        setTruncated(result.truncated);
+        setPageCount(result.pageCount);
+        satisfiedListKeyRef.current = `${requestBot}:${token}:${options.query}:${options.status}:${result.page}`;
+        if (result.page !== options.page) setPage(result.page);
         if (!keepEditor) {
           itemSeqRef.current += 1;
           setItemLoading(false);
@@ -229,7 +249,8 @@ export function HelpPage({
     setItems([]);
     setTotal(0);
     setShown(0);
-    setTruncated(false);
+    setPage(1);
+    setPageCount(1);
     setSelected('');
     setActiveDoc(null);
     setCreating(false);
@@ -244,6 +265,7 @@ export function HelpPage({
 
   React.useEffect(() => {
     itemCacheRef.current.clear();
+    satisfiedListKeyRef.current = '';
     loadSeqRef.current += 1;
     itemSeqRef.current += 1;
     return () => {
@@ -254,23 +276,28 @@ export function HelpPage({
 
   const initialLoadedScopeRef = React.useRef('');
   React.useEffect(() => {
+    const currentKey = `${scopeKey}:${debouncedQuery}:${statusFilter}:${page}`;
+    if (satisfiedListKeyRef.current === currentKey) return;
     const isInitial = initialLoadedScopeRef.current !== scopeKey;
     initialLoadedScopeRef.current = scopeKey;
     const preserveEditor = !isInitial && (creatingRef.current || hasDraftRef.current);
     void loadList({
       query: debouncedQuery,
       status: statusFilter,
+      page,
       preferredSelected: isInitial ? '' : selectedRef.current,
       preserveEditor,
       initial: isInitial,
     });
     if (listRef.current) listRef.current.scrollTop = 0;
-  }, [scopeKey, debouncedQuery, statusFilter, loadList]);
+  }, [scopeKey, debouncedQuery, statusFilter, page, loadList]);
 
   React.useEffect(() => {
     onDirtyChange(hasDraft);
     return () => onDirtyChange(false);
   }, [hasDraft, onDirtyChange]);
+
+  const currentPage = Math.min(page, pageCount);
 
   const discard = async () =>
     !hasDraft ||
@@ -278,6 +305,24 @@ export function HelpPage({
       confirmLabel: t('confirm.discard'),
       destructive: true,
     });
+
+  const goToPage = async (nextPage: number): Promise<boolean> => {
+    if (nextPage === currentPage || !(await discard())) return false;
+    setCreating(false);
+    setSelected('');
+    satisfiedListKeyRef.current = `${scopeKey}:${debouncedQuery}:${statusFilter}:${nextPage}`;
+    setPage(nextPage);
+    if (listRef.current) listRef.current.scrollTop = 0;
+    void loadList({
+      query: debouncedQuery,
+      status: statusFilter,
+      page: nextPage,
+      preferredSelected: '',
+      preserveEditor: false,
+      initial: false,
+    });
+    return true;
+  };
 
   const choose = async (key: string) => {
     if (key === selected && !creating) {
@@ -311,6 +356,7 @@ export function HelpPage({
     const next = await loadList({
       query: debouncedQuery,
       status: statusFilter,
+      page,
       preferredSelected: creating ? '' : selected,
       preserveEditor: false,
       initial: false,
@@ -323,12 +369,13 @@ export function HelpPage({
 
   const save = async () => {
     const requestBot = bot;
-    const key = creating ? newKey.trim() : activeDoc?.key;
+    const isCreating = creating;
+    const key = isCreating ? newKey.trim() : activeDoc?.key;
     if (!key) {
       notify(t('help.error.emptyKey'), { kind: 'warning' });
       return;
     }
-    if (creating && items.some(doc => doc.key === key)) {
+    if (isCreating && items.some(doc => doc.key === key)) {
       notify(t('help.error.duplicateKey'), { kind: 'warning' });
       return;
     }
@@ -338,7 +385,7 @@ export function HelpPage({
         bot: requestBot,
         key,
         value: draft,
-        ...(creating ? { create: true } : {}),
+        ...(isCreating ? { create: true } : {}),
       });
       notify(t('help.saved'), { kind: 'success' });
       if (!mountedRef.current || botRef.current !== requestBot) return;
@@ -346,10 +393,19 @@ export function HelpPage({
       setCreating(false);
       setNewKey('');
       setSelected(key);
+      if (isCreating) {
+        satisfiedListKeyRef.current = `${requestBot}:${token}::all:1`;
+        setQuery('');
+        setDebouncedQuery('');
+        setStatusFilter('all');
+        setPage(1);
+      }
       await loadList({
-        query: debouncedQuery,
-        status: statusFilter,
+        query: isCreating ? '' : debouncedQuery,
+        status: isCreating ? 'all' : statusFilter,
+        page: isCreating ? 1 : page,
         preferredSelected: key,
+        locateSelected: isCreating,
         preserveEditor: false,
         initial: false,
       });
@@ -384,6 +440,7 @@ export function HelpPage({
       await loadList({
         query: debouncedQuery,
         status: statusFilter,
+        page,
         preferredSelected: '',
         preserveEditor: false,
         initial: false,
@@ -439,6 +496,7 @@ export function HelpPage({
           await loadList({
             query: debouncedQuery,
             status: statusFilter,
+            page,
             preferredSelected: creating ? '' : selected,
             preserveEditor: false,
             initial: false,
@@ -537,7 +595,10 @@ export function HelpPage({
             <div className="space-y-2.5 border-b border-border bg-bar/40 p-3">
               <SearchField
                 value={query}
-                onChange={setQuery}
+                onChange={value => {
+                  setQuery(value);
+                  setPage(1);
+                }}
                 placeholder={t('help.searchPlaceholder')}
               />
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
@@ -546,19 +607,28 @@ export function HelpPage({
                   <Checkbox
                     className="gap-1.5 text-xs text-muted-foreground"
                     checked={statusFilter === 'modified'}
-                    onChange={checked => setStatusFilter(checked ? 'modified' : 'all')}
+                    onChange={checked => {
+                      setStatusFilter(checked ? 'modified' : 'all');
+                      setPage(1);
+                    }}
                     label={t('help.filter.modified')}
                   />
                   <Checkbox
                     className="gap-1.5 text-xs text-muted-foreground"
                     checked={statusFilter === 'unmodified'}
-                    onChange={checked => setStatusFilter(checked ? 'unmodified' : 'all')}
+                    onChange={checked => {
+                      setStatusFilter(checked ? 'unmodified' : 'all');
+                      setPage(1);
+                    }}
                     label={t('help.filter.unmodified')}
                   />
                   <Checkbox
                     className="gap-1.5 text-xs text-muted-foreground"
                     checked={statusFilter === 'custom'}
-                    onChange={checked => setStatusFilter(checked ? 'custom' : 'all')}
+                    onChange={checked => {
+                      setStatusFilter(checked ? 'custom' : 'all');
+                      setPage(1);
+                    }}
                     label={t('help.filter.custom')}
                   />
                 </div>
@@ -609,11 +679,14 @@ export function HelpPage({
                 />
               )}
             </div>
-            {truncated && (
-              <div className="border-t border-border bg-bar/40 px-3 py-2 text-center text-xs text-muted-foreground">
-                {t('help.truncatedHint')}
-              </div>
-            )}
+            <PaginationBar
+              page={currentPage}
+              pageCount={pageCount}
+              total={shown}
+              pageSize={PAGE_SIZE}
+              disabled={listLoading}
+              onPageChange={goToPage}
+            />
           </div>
 
           <div

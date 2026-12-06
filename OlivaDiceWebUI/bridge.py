@@ -108,8 +108,11 @@ def _get(proc, path, query):
             proc, bot_hash,
             query=query.get('q', [''])[0],
             status=query.get('status', ['all'])[0],
-            limit=query.get('limit', ['200'])[0],
+            page=query.get('page', ['1'])[0],
+            page_size=query.get('pageSize', ['100'])[0],
             selected=query.get('selected', [''])[0],
+            locate_selected=query.get('locate', ['0'])[0] == '1',
+            limit=query.get('limit', [None])[0],
         )
     if path == '/api/help/item':
         return {'doc': service.help_doc_item(proc, bot_hash, query.get('key', [''])[0])}
@@ -122,14 +125,16 @@ def _get(proc, path, query):
             proc, bot_hash,
             query=query.get('q', [''])[0],
             page=query.get('page', ['1'])[0],
-            page_size=query.get('pageSize', ['200'])[0],
+            page_size=query.get('pageSize', ['100'])[0],
         )
     if path == '/api/censor/file':
         return service.censor_file(
             proc, bot_hash,
             name=query.get('name', [''])[0],
             query=query.get('q', [''])[0],
-            limit=query.get('limit', ['200'])[0],
+            page=query.get('page', ['1'])[0],
+            page_size=query.get('pageSize', ['100'])[0],
+            limit=query.get('limit', [None])[0],
         )
     if path == '/api/censor/export':
         return {'words': service.export_censors(proc, bot_hash)}
@@ -193,7 +198,7 @@ def _post(proc, path, data):
             compact=bool(data.get('compact')),
             query=data.get('q', ''),
             page=data.get('page', 1),
-            page_size=data.get('pageSize', 200))
+            page_size=data.get('pageSize', 100))
     elif path == '/api/help/manage':
         if data.get('action') != 'import':
             raise service.InvalidInput('帮助文档操作无效')

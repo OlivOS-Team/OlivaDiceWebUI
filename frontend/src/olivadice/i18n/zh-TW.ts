@@ -94,6 +94,8 @@ export const zhTW: Record<TranslationKey, string> = {
   'common.all': '全部',
   'common.prevPage': '上一頁',
   'common.nextPage': '下一頁',
+  'common.pageInputAria': '輸入頁碼並按 Enter 跳轉',
+  'common.pageSelectAria': '選擇頁碼',
   'common.empty': '空',
   'common.offline': '離線',
   'common.on': '開',

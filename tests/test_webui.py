@@ -955,11 +955,13 @@ class WebUITest(unittest.TestCase):
             '自建词': '自建内容',
         })
         self.fake.helpDocData.dictHelpDocDefault['bot-1']['自建词'] = '自建内容'
-        listed = bridge.request(proc, {'method': 'GET', 'path': '/api/help/list?bot=bot-1&limit=2'})
+        listed = bridge.request(proc, {'method': 'GET', 'path': '/api/help/list?bot=bot-1&page=2&pageSize=2'})
         self.assertEqual(listed['total'], 3)
         self.assertEqual(listed['shown'], 3)
+        self.assertEqual(listed['page'], 2)
+        self.assertEqual(listed['pageCount'], 2)
         self.assertTrue(listed['truncated'])
-        self.assertEqual(len(listed['items']), 2)
+        self.assertEqual(len(listed['items']), 1)
         self.assertNotIn('value', listed['items'][0])
         self.assertEqual(listed['selectedItem']['key'], listed['items'][0]['key'])
         fetched = bridge.request(proc, {'method': 'GET', 'path': '/api/help/item?bot=bot-1&key=%E8%87%AA%E5%BB%BA%E8%AF%8D'})
@@ -1008,8 +1010,10 @@ class WebUITest(unittest.TestCase):
         self.assertEqual(clist['pageCount'], 3)
         self.assertEqual(len(clist['words']), 5)
         self.assertEqual(clist['fileSummaries'], [{'name': 'lib.txt', 'count': 10}])
-        cfile = bridge.request(proc, {'method': 'GET', 'path': '/api/censor/file?bot=unity&name=lib.txt&limit=3'})
-        self.assertEqual(cfile['lines'], ['行0', '行1', '行2'])
+        cfile = bridge.request(proc, {'method': 'GET', 'path': '/api/censor/file?bot=unity&name=lib.txt&page=2&pageSize=3'})
+        self.assertEqual(cfile['lines'], ['行3', '行4', '行5'])
+        self.assertEqual(cfile['page'], 2)
+        self.assertEqual(cfile['pageCount'], 4)
         self.assertTrue(cfile['truncated'])
         added = bridge.request(proc, {'method': 'POST', 'path': '/api/censor',
                                       'data': {'bot': 'unity', 'action': 'add', 'words': ['新词'],

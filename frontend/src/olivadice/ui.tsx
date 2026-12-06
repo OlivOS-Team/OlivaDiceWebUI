@@ -692,3 +692,249 @@ export function Select({
     </div>
   );
 }
+
+export const DEFAULT_PAGE_SIZE = 100;
+
+function buildPageChoices(currentPage: number, pageCount: number): number[] {
+  if (pageCount <= 500) {
+    return Array.from({ length: pageCount }, (_, index) => index + 1);
+  }
+  const set = new Set<number>();
+  for (let i = 1; i <= 20; i += 1) set.add(i);
+  for (
+    let i = Math.max(1, currentPage - 100);
+    i <= Math.min(pageCount, currentPage + 100);
+    i += 1
+  ) {
+    set.add(i);
+  }
+  for (let i = Math.max(1, pageCount - 19); i <= pageCount; i += 1) set.add(i);
+  return Array.from(set).sort((a, b) => a - b);
+}
+
+export function PaginationBar({
+  page,
+  pageCount,
+  total,
+  pageSize = DEFAULT_PAGE_SIZE,
+  disabled = false,
+  ariaLabel,
+  onPageChange,
+}: {
+  page: number;
+  pageCount: number;
+  total: number;
+  pageSize?: number;
+  disabled?: boolean;
+  ariaLabel?: string;
+  onPageChange: (nextPage: number) => boolean | void | Promise<boolean | void>;
+}) {
+  const { t } = useI18n();
+  const safePageCount = Math.max(1, pageCount);
+  const currentPage = Math.min(Math.max(1, page), safePageCount);
+  const [draft, setDraft] = React.useState(String(currentPage));
+  const [open, setOpen] = React.useState(false);
+  const controlsRef = React.useRef<HTMLDivElement>(null);
+  const rootRef = React.useRef<HTMLDivElement>(null);
+  const activeOptionRef = React.useRef<HTMLButtonElement>(null);
+  const currentPageRef = React.useRef(currentPage);
+  const mountedRef = React.useRef(true);
+  currentPageRef.current = currentPage;
+
+  React.useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  React.useEffect(() => {
+    setDraft(String(currentPage));
+  }, [currentPage]);
+
+  React.useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  React.useEffect(() => {
+    if (open) {
+      activeOptionRef.current?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [open]);
+
+  const jumpTo = (target: number) => {
+    const clamped = Math.min(Math.max(1, target), safePageCount);
+    setOpen(false);
+    setDraft(String(clamped));
+    if (disabled || clamped === currentPage) return;
+    const result = onPageChange(clamped);
+    if (result && typeof (result as Promise<boolean | void>).then === 'function') {
+      void (result as Promise<boolean | void>).then(accepted => {
+        if (mountedRef.current && accepted === false) {
+          setDraft(String(currentPageRef.current));
+        }
+      });
+    } else if (result === false) {
+      setDraft(String(currentPage));
+    }
+  };
+
+  const commitDraft = () => {
+    const trimmed = draft.trim();
+    if (!/^\d+$/.test(trimmed)) {
+      setDraft(String(currentPage));
+      return;
+    }
+    jumpTo(Number(trimmed));
+  };
+
+  const digits = Math.min(6, Math.max(2, String(safePageCount).length));
+  const choices = React.useMemo(
+    () => (open ? buildPageChoices(currentPage, safePageCount) : []),
+    [open, currentPage, safePageCount],
+  );
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-bar/40 px-3 py-2 text-xs text-muted-foreground">
+      <span className="font-mono tabular-nums">
+        {total
+          ? `${(currentPage - 1) * pageSize + 1}–${Math.min(currentPage * pageSize, total)}`
+          : '0'}{' '}
+        / {total}
+      </span>
+      <div
+        ref={controlsRef}
+        className="flex flex-wrap items-center gap-1.5"
+      >
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={disabled || currentPage <= 1}
+          onClick={() => jumpTo(currentPage - 1)}
+        >
+          {t('common.prevPage')}
+        </Button>
+        <div className="inline-flex items-center gap-1.5">
+          <div
+            ref={rootRef}
+            className={cn(
+              'relative inline-flex h-8 items-center rounded-sm border border-border bg-card ' +
+                'transition-colors focus-within:border-ring focus-within:ring-1 ' +
+                'focus-within:ring-ring',
+              disabled && 'opacity-50',
+            )}
+          >
+            <input
+              type="text"
+              inputMode="numeric"
+              aria-label={ariaLabel || t('common.pageInputAria')}
+              disabled={disabled}
+              value={draft}
+              style={{ width: `${digits + 1.8}ch` }}
+              onFocus={event => event.currentTarget.select()}
+              onChange={event => setDraft(event.target.value.replace(/\D/g, ''))}
+              onKeyDown={event => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  commitDraft();
+                  event.currentTarget.blur();
+                } else if (event.key === 'Escape') {
+                  event.preventDefault();
+                  setDraft(String(currentPage));
+                  setOpen(false);
+                  event.currentTarget.blur();
+                }
+              }}
+              onBlur={event => {
+                if (!controlsRef.current?.contains(event.relatedTarget as Node)) {
+                  commitDraft();
+                }
+              }}
+              className={
+                'h-full bg-transparent px-1.5 text-center font-mono text-base tabular-nums ' +
+                'text-foreground outline-none sm:text-xs'
+              }
+            />
+            <button
+              type="button"
+              aria-label={t('common.pageSelectAria')}
+              aria-haspopup="listbox"
+              aria-expanded={open}
+              disabled={disabled || safePageCount <= 1}
+              onClick={() => setOpen(current => !current)}
+              className={
+                'flex h-full items-center justify-center border-l border-border/70 px-1.5 ' +
+                'text-muted-foreground transition-colors hover:bg-accent hover:text-foreground ' +
+                'disabled:pointer-events-none disabled:opacity-40'
+              }
+            >
+              <ChevronDown
+                className={cn('h-3.5 w-3.5 shrink-0 transition-transform', open && 'rotate-180')}
+              />
+            </button>
+            {open && (
+              <div
+                role="listbox"
+                aria-label={ariaLabel || t('common.pageSelectAria')}
+                className={
+                  'absolute bottom-full right-0 z-50 mb-1 max-h-56 min-w-[4.5rem] ' +
+                  'overflow-y-auto rounded-lg border border-border bg-popover p-1 ' +
+                  'text-popover-foreground'
+                }
+              >
+                {choices.map(num => {
+                  const active = num === currentPage;
+                  return (
+                    <button
+                      key={num}
+                      ref={active ? activeOptionRef : undefined}
+                      type="button"
+                      role="option"
+                      aria-selected={active}
+                      onClick={() => jumpTo(num)}
+                      className={cn(
+                        'flex w-full items-center justify-between gap-2 rounded-sm px-2.5 py-1 ' +
+                          'font-mono text-xs tabular-nums transition-colors',
+                        active
+                          ? 'bg-accent font-medium text-accent-foreground'
+                          : 'hover:bg-accent/70 hover:text-accent-foreground',
+                      )}
+                    >
+                      <span>{num}</span>
+                      {active && <Check className="h-3.5 w-3.5 shrink-0 text-primary" />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+          <span className="select-none font-mono text-xs tabular-nums text-muted-foreground">
+            / {safePageCount}
+          </span>
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={disabled || currentPage >= safePageCount}
+          onClick={() => jumpTo(currentPage + 1)}
+        >
+          {t('common.nextPage')}
+        </Button>
+      </div>
+    </div>
+  );
+}

@@ -10,7 +10,6 @@ import hashlib
 import importlib
 import io
 import json
-import math
 import re
 import threading
 import zipfile
@@ -268,10 +267,7 @@ def list_view(proc, bot, query='', page=1, page_size=100, selected='', locate_se
                 if item['key'] == selected:
                     req_page = index // size + 1
                     break
-        page_count = max(1, math.ceil(len(matched) / size))
-        current_page = min(req_page, page_count)
-        start = (current_page - 1) * size
-        page_records = matched[start:start + size]
+        page_records, current_page, page_count, _ = service._paginate(matched, req_page, size)
         summaries = [
             {
                 'key': item['key'],

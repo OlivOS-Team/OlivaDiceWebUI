@@ -95,6 +95,8 @@ export const enUS: Record<TranslationKey, string> = {
   'common.all': 'All',
   'common.prevPage': 'Prev',
   'common.nextPage': 'Next',
+  'common.pageInputAria': 'Enter page number to jump',
+  'common.pageSelectAria': 'Choose page number',
   'common.empty': 'Empty',
   'common.offline': 'Offline',
   'common.on': 'ON',

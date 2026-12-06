@@ -281,19 +281,26 @@ def _reply_entry(key, value, defaults, registry, available):
     }
 
 
+def _paginate(items, page=1, page_size=100, default_size=100):
+    try:
+        size = max(1, min(500, int(page_size)))
+    except (TypeError, ValueError):
+        size = default_size
+    try:
+        req_page = max(1, int(page))
+    except (TypeError, ValueError):
+        req_page = 1
+    page_count = max(1, math.ceil(len(items) / size))
+    current_page = min(req_page, page_count)
+    start = (current_page - 1) * size
+    return items[start:start + size], current_page, page_count, size
+
+
 def reply_list(proc, bot_hash, query='', status='all', page=1, page_size=100,
                selected='', locate_selected=False, reply_registry=None):
     _check_account(proc, bot_hash, False)
     status = status if status in ('all', 'modified', 'unmodified') else 'all'
     q = query.lower() if isinstance(query, str) else ''
-    try:
-        size = max(1, min(500, int(page_size)))
-    except (TypeError, ValueError):
-        size = 100
-    try:
-        req_page = max(1, int(page))
-    except (TypeError, ValueError):
-        req_page = 1
     with LOCK:
         core = _core()
         values = core.msgCustom.dictStrCustomDict.get(bot_hash, {})
@@ -319,15 +326,17 @@ def reply_list(proc, bot_hash, query='', status='all', page=1, page_size=100,
             if q and q not in key.lower() and q not in note.lower() and q not in value.lower():
                 continue
             matched.append((key, note, value, modified, builtin))
+        try:
+            size = max(1, min(500, int(page_size)))
+        except (TypeError, ValueError):
+            size = 100
+        req_page = page
         if locate_selected and isinstance(selected, str) and selected:
             for index, entry in enumerate(matched):
                 if entry[0] == selected:
                     req_page = index // size + 1
                     break
-        page_count = max(1, math.ceil(len(matched) / size))
-        current_page = min(req_page, page_count)
-        start = (current_page - 1) * size
-        page_entries = matched[start:start + size]
+        page_entries, current_page, page_count, _ = _paginate(matched, req_page, size)
         items = [
             {
                 'key': key,
@@ -599,30 +608,29 @@ def help_docs(proc, bot_hash):
         return result
 
 
-def help_doc_list(proc, bot_hash, query='', status='all', limit=200, selected=''):
+def help_doc_list(proc, bot_hash, query='', status='all', page=1, page_size=100,
+                  selected='', locate_selected=False, limit=None):
     _check_help_account(proc, bot_hash)
     status = status if status in ('all', 'modified', 'unmodified', 'custom') else 'all'
     q = query.lower() if isinstance(query, str) else ''
-    try:
-        cap = max(1, min(500, int(limit)))
-    except (TypeError, ValueError):
-        cap = 200
+    effective_size = limit if limit is not None else page_size
     with LOCK:
         core = _core()
         data = getattr(core, 'helpDocData', None)
         if data is None:
-            return {'total': 0, 'shown': 0, 'truncated': False, 'items': [], 'selectedItem': None}
+            return {'total': 0, 'shown': 0, 'page': 1, 'pageCount': 1,
+                    'truncated': False, 'items': [], 'selectedItem': None}
         _ensure_help_loaded(core, bot_hash)
         values = data.dictHelpDoc.get(bot_hash, {})
         custom = data.dictHelpDocDefault.get(bot_hash, {})
         if not isinstance(values, dict):
-            return {'total': 0, 'shown': 0, 'truncated': False, 'items': [], 'selectedItem': None}
+            return {'total': 0, 'shown': 0, 'page': 1, 'pageCount': 1,
+                    'truncated': False, 'items': [], 'selectedItem': None}
         if not isinstance(custom, dict):
             custom = {}
         defaults = _help_defaults(core, bot_hash)
         total = 0
-        shown = 0
-        items = []
+        matched = []
         for key, value in values.items():
             if not isinstance(key, str) or not isinstance(value, str):
                 continue
@@ -639,11 +647,20 @@ def help_doc_list(proc, bot_hash, query='', status='all', limit=200, selected=''
                 continue
             if q and q not in key.lower() and q not in value.lower():
                 continue
-            shown += 1
-            if len(items) < cap:
-                items.append({
-                    'key': key, 'custom': is_custom, 'modified': modified, 'builtin': builtin,
-                })
+            matched.append({
+                'key': key, 'custom': is_custom, 'modified': modified, 'builtin': builtin,
+            })
+        try:
+            size = max(1, min(500, int(effective_size)))
+        except (TypeError, ValueError):
+            size = 100
+        req_page = page
+        if locate_selected and isinstance(selected, str) and selected:
+            for index, entry in enumerate(matched):
+                if entry['key'] == selected:
+                    req_page = index // size + 1
+                    break
+        items, current_page, page_count, _ = _paginate(matched, req_page, size)
         selected_key = ''
         if isinstance(selected, str) and selected and isinstance(values.get(selected), str):
             selected_key = selected
@@ -655,8 +672,10 @@ def help_doc_list(proc, bot_hash, query='', status='all', limit=200, selected=''
         )
         return {
             'total': total,
-            'shown': shown,
-            'truncated': shown > len(items),
+            'shown': len(matched),
+            'page': current_page,
+            'pageCount': page_count,
+            'truncated': len(matched) > len(items),
             'items': items,
             'selectedItem': selected_item,
         }
@@ -860,17 +879,9 @@ def censors(proc, bot_hash):
         }
 
 
-def censor_list(proc, bot_hash, query='', page=1, page_size=200):
+def censor_list(proc, bot_hash, query='', page=1, page_size=100):
     _check_account(proc, bot_hash)
     q = query.lower() if isinstance(query, str) else ''
-    try:
-        size = max(1, min(500, int(page_size)))
-    except (TypeError, ValueError):
-        size = 200
-    try:
-        req_page = max(1, int(page))
-    except (TypeError, ValueError):
-        req_page = 1
     with LOCK:
         module = _censor_mod()
         data = module.getCensorSnapshot(bot_hash)
@@ -883,29 +894,24 @@ def censor_list(proc, bot_hash, query='', page=1, page_size=200):
             if isinstance(item, dict) and item.get('name')
         ]
         matched = [word for word in words if q in word.lower()] if q else words
-        page_count = max(1, math.ceil(len(matched) / size))
-        current_page = min(req_page, page_count)
-        start = (current_page - 1) * size
+        page_words, current_page, page_count, _ = _paginate(matched, page, page_size)
         return {
             'scope': bot_hash,
             'count': len(words),
             'filtered': len(matched),
             'page': current_page,
             'pageCount': page_count,
-            'words': list(matched[start:start + size]),
+            'words': list(page_words),
             'fromFileCount': len(from_files),
             'inheritedCount': len(set(module.getConfigList('unity')) - set(words)) if bot_hash != 'unity' else 0,
             'fileSummaries': file_summaries,
         }
 
 
-def censor_file(proc, bot_hash, name='', query='', limit=200):
+def censor_file(proc, bot_hash, name='', query='', page=1, page_size=100, limit=None):
     _check_account(proc, bot_hash)
     q = query.lower() if isinstance(query, str) else ''
-    try:
-        cap = max(1, min(500, int(limit)))
-    except (TypeError, ValueError):
-        cap = 200
+    effective_size = limit if limit is not None else page_size
     with LOCK:
         module = _censor_mod()
         data = module.getCensorSnapshot(bot_hash)
@@ -917,28 +923,29 @@ def censor_file(proc, bot_hash, name='', query='', limit=200):
         if target is None and raw_files:
             target = raw_files[0]
         if target is None:
-            return {'name': '', 'count': 0, 'matched': 0, 'truncated': False, 'lines': []}
+            return {'name': '', 'count': 0, 'matched': 0, 'page': 1, 'pageCount': 1,
+                    'truncated': False, 'lines': []}
         lines = target.get('lines') if isinstance(target.get('lines'), list) else []
-        matched_count = 0
-        shown = []
+        matched = []
         for line in lines:
             text = line if isinstance(line, str) else str(line)
             if q and q not in text.lower():
                 continue
-            matched_count += 1
-            if len(shown) < cap:
-                shown.append(text)
+            matched.append(text)
+        page_lines, current_page, page_count, _ = _paginate(matched, page, effective_size)
         return {
             'name': target['name'],
             'count': int(target.get('count', len(lines))),
-            'matched': matched_count,
-            'truncated': matched_count > len(shown),
-            'lines': shown,
+            'matched': len(matched),
+            'page': current_page,
+            'pageCount': page_count,
+            'truncated': len(matched) > len(page_lines),
+            'lines': list(page_lines),
         }
 
 
 def set_censor(proc, bot_hash, action, word=None, words=None,
-               compact=False, query='', page=1, page_size=200):
+               compact=False, query='', page=1, page_size=100):
     _check_account(proc, bot_hash)
     if action not in ('add', 'delete', 'replace', 'import', 'clear', 'reload'):
         raise InvalidInput('敏感词操作无效')

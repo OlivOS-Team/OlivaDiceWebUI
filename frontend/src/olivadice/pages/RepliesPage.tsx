@@ -21,11 +21,12 @@ import type { EditorSelection, SyntaxEditorControl } from '../syntaxEditor';
 import {
   Busy,
   Checkbox,
+  DEFAULT_PAGE_SIZE,
   Empty,
+  PaginationBar,
   PanelBar,
   SearchField,
   SectionTitle,
-  Select,
   scrollIntoViewOnMobile,
   useConfirm,
 } from '../ui';
@@ -56,7 +57,7 @@ type Props = {
   onDirtyChange: (dirty: boolean) => void;
 };
 
-const PAGE_SIZE = 100;
+const PAGE_SIZE = DEFAULT_PAGE_SIZE;
 const REPLY_LIMIT = 20000;
 
 function listPath(
@@ -396,8 +397,8 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
       destructive: true,
     });
 
-  const goToPage = async (nextPage: number) => {
-    if (nextPage === currentPage || !(await discard())) return;
+  const goToPage = async (nextPage: number): Promise<boolean> => {
+    if (nextPage === currentPage || !(await discard())) return false;
     setCreating(false);
     setSelected('');
     satisfiedListKeyRef.current = `${scopeKey}:${debouncedQuery}:${statusFilter}:${nextPage}`;
@@ -411,6 +412,7 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
       preserveEditor: false,
       initial: false,
     });
+    return true;
   };
 
   const choose = async (key: string) => {
@@ -939,49 +941,15 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
                 />
               )}
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-bar/40 px-3 py-2 text-xs text-muted-foreground">
-              <span className="font-mono tabular-nums">
-                {filteredCount
-                  ? `${(currentPage - 1) * PAGE_SIZE + 1}–${Math.min(
-                      currentPage * PAGE_SIZE,
-                      filteredCount,
-                    )}`
-                  : '0'}{' '}
-                / {filteredCount}
-              </span>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={currentPage <= 1 || listLoading}
-                  onClick={() => void goToPage(currentPage - 1)}
-                >
-                  {t('common.prevPage')}
-                </Button>
-                <Select
-                  ariaLabel={t('replies.pageAria')}
-                  size="sm"
-                  className="min-w-[5.75rem] w-auto font-mono tabular-nums sm:min-w-[6rem]"
-                  placement="top"
-                  value={String(currentPage)}
-                  onChange={value => void goToPage(Number(value))}
-                  options={Array.from({ length: pageCount }, (_, index) => ({
-                    value: String(index + 1),
-                    label: `${index + 1} / ${pageCount}`,
-                  }))}
-                />
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={currentPage >= pageCount || listLoading}
-                  onClick={() => void goToPage(currentPage + 1)}
-                >
-                  {t('common.nextPage')}
-                </Button>
-              </div>
-            </div>
+            <PaginationBar
+              page={currentPage}
+              pageCount={pageCount}
+              total={filteredCount}
+              pageSize={PAGE_SIZE}
+              disabled={listLoading}
+              ariaLabel={t('replies.pageAria')}
+              onPageChange={goToPage}
+            />
           </div>
 
           <div

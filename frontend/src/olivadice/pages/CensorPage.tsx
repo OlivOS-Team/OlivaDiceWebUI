@@ -6,7 +6,17 @@ import { cn } from '@/lib/utils';
 import { api, botQuery, saveJsonFile } from '../api';
 import { useI18n } from '../i18n';
 import type { NotifyFunction } from '../notifications';
-import { Busy, Empty, InlineAlert, PanelBar, SearchField, SectionTitle, useConfirm } from '../ui';
+import {
+  Busy,
+  DEFAULT_PAGE_SIZE,
+  Empty,
+  InlineAlert,
+  PaginationBar,
+  PanelBar,
+  SearchField,
+  SectionTitle,
+  useConfirm,
+} from '../ui';
 
 export type CensorFileSummary = { name: string; count: number };
 
@@ -26,6 +36,8 @@ export type CensorFileView = {
   name: string;
   count: number;
   matched: number;
+  page: number;
+  pageCount: number;
   truncated: boolean;
   lines: string[];
 };
@@ -45,8 +57,7 @@ type Props = {
   notify: NotifyFunction;
 };
 
-const PAGE_SIZE = 200;
-const FILE_LINE_LIMIT = 200;
+const PAGE_SIZE = DEFAULT_PAGE_SIZE;
 
 function toWordList(raw: unknown): string[] {
   if (Array.isArray(raw)) {
@@ -84,6 +95,7 @@ export function CensorPage({ token, bot, notify }: Props) {
   const [editing, setEditing] = React.useState('');
   const [editDraft, setEditDraft] = React.useState('');
   const [page, setPage] = React.useState(1);
+  const [filePage, setFilePage] = React.useState(1);
   const [library, setLibrary] = React.useState(false);
   const [fileName, setFileName] = React.useState('');
   const inputRef = React.useRef<HTMLInputElement>(null);
@@ -109,6 +121,7 @@ export function CensorPage({ token, bot, notify }: Props) {
     setQuery('');
     setDebouncedQuery('');
     setPage(1);
+    setFilePage(1);
     setReport(null);
     setLibrary(false);
     setFileName('');
@@ -166,7 +179,7 @@ export function CensorPage({ token, bot, notify }: Props) {
   );
 
   const loadFile = React.useCallback(
-    async (targetName: string, nextQuery: string) => {
+    async (targetName: string, nextQuery: string, nextPage: number) => {
       const seq = ++fileSeqRef.current;
       const requestBot = bot;
       setFileLoading(true);
@@ -175,7 +188,8 @@ export function CensorPage({ token, bot, notify }: Props) {
           bot: requestBot,
           name: targetName,
           q: nextQuery,
-          limit: String(FILE_LINE_LIMIT),
+          page: String(nextPage),
+          pageSize: String(PAGE_SIZE),
         });
         const result = await api<CensorFileView>(`/api/censor/file?${params.toString()}`, token);
         if (seq !== fileSeqRef.current || !mountedRef.current || botRef.current !== requestBot) {
@@ -183,6 +197,7 @@ export function CensorPage({ token, bot, notify }: Props) {
         }
         setFileView(result);
         if (result.name && result.name !== targetName) setFileName(result.name);
+        if (result.page !== nextPage) setFilePage(result.page);
       } catch (cause) {
         if (seq === fileSeqRef.current && mountedRef.current && botRef.current === requestBot) {
           notify((cause as Error).message, { kind: 'error' });
@@ -218,8 +233,8 @@ export function CensorPage({ token, bot, notify }: Props) {
 
   React.useEffect(() => {
     if (!library) return;
-    void loadFile(fileName, debouncedQuery);
-  }, [scopeKey, library, fileName, debouncedQuery, loadFile]);
+    void loadFile(fileName, debouncedQuery, filePage);
+  }, [scopeKey, library, fileName, debouncedQuery, filePage, loadFile]);
 
   React.useEffect(() => {
     if (!editing) return;
@@ -442,7 +457,8 @@ export function CensorPage({ token, bot, notify }: Props) {
             ? fileNameRef.current
             : nextFiles[0].name;
           setFileName(nextName);
-          void loadFile(nextName, debouncedQuery);
+          setFilePage(1);
+          void loadFile(nextName, debouncedQuery, 1);
         }
       }
     } catch (cause) {
@@ -563,6 +579,7 @@ export function CensorPage({ token, bot, notify }: Props) {
                 setQuery('');
                 setDebouncedQuery('');
                 setPage(1);
+                setFilePage(1);
                 setFileName(current => current || files[0].name);
               }}
               className={cn(
@@ -599,7 +616,7 @@ export function CensorPage({ token, bot, notify }: Props) {
                       aria-pressed={active}
                       onClick={() => {
                         setFileName(item.name);
-                        setPage(1);
+                        setFilePage(1);
                       }}
                       className={cn(
                         'max-w-full break-all rounded-sm border px-2.5 py-1 text-left font-mono text-xs ' +
@@ -634,7 +651,7 @@ export function CensorPage({ token, bot, notify }: Props) {
               value={query}
               onChange={value => {
                 setQuery(value);
-                setPage(1);
+                setFilePage(1);
               }}
               placeholder={t('censor.library.searchPlaceholder')}
             />
@@ -645,14 +662,14 @@ export function CensorPage({ token, bot, notify }: Props) {
             ) : fileView && fileView.lines.length ? (
               fileView.lines.map((line, index) => (
                 <div
-                  key={`${fileView.name}-${index}`}
+                  key={`${fileView.name}-${fileView.page}-${index}`}
                   className={cn(
                     'flex items-baseline gap-3 px-4 py-1.5 text-sm text-foreground transition-opacity',
                     fileLoading && 'opacity-60',
                   )}
                 >
-                  <span className="w-8 shrink-0 select-none text-right font-mono text-xs tabular-nums text-muted-foreground">
-                    {index + 1}
+                  <span className="w-10 shrink-0 select-none text-right font-mono text-xs tabular-nums text-muted-foreground">
+                    {(fileView.page - 1) * PAGE_SIZE + index + 1}
                   </span>
                   <span className="min-w-0 flex-1 break-all font-mono text-xs sm:text-sm">
                     {line || (
@@ -672,11 +689,14 @@ export function CensorPage({ token, bot, notify }: Props) {
               />
             )}
           </div>
-          {fileView?.truncated && (
-            <p className="border-t border-border bg-bar/40 px-4 py-2 text-center font-mono text-xs text-muted-foreground">
-              {t('censor.library.truncatedHint')}
-            </p>
-          )}
+          <PaginationBar
+            page={fileView?.page ?? filePage}
+            pageCount={fileView?.pageCount ?? 1}
+            total={fileView?.matched ?? 0}
+            pageSize={PAGE_SIZE}
+            disabled={fileLoading}
+            onPageChange={setFilePage}
+          />
         </div>
       ) : (
         <div className="grid items-start gap-3 lg:grid-cols-[minmax(280px,0.85fr)_minmax(0,1.15fr)]">
@@ -767,39 +787,14 @@ export function CensorPage({ token, bot, notify }: Props) {
                 />
               )}
             </div>
-            {filteredCount > PAGE_SIZE && (
-              <div
-                className={
-                  'flex flex-wrap items-center justify-between gap-2 border-t border-border ' +
-                  'bg-bar/40 px-3 py-2 font-mono text-xs tabular-nums text-muted-foreground'
-                }
-              >
-                <span>
-                  {(currentPage - 1) * PAGE_SIZE + 1}–
-                  {Math.min(currentPage * PAGE_SIZE, filteredCount)} / {filteredCount}
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={currentPage <= 1 || listLoading}
-                    onClick={() => setPage(currentPage - 1)}
-                  >
-                    {t('common.prevPage')}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={currentPage >= pageCount || listLoading}
-                    onClick={() => setPage(currentPage + 1)}
-                  >
-                    {t('common.nextPage')}
-                  </Button>
-                </div>
-              </div>
-            )}
+            <PaginationBar
+              page={currentPage}
+              pageCount={pageCount}
+              total={filteredCount}
+              pageSize={PAGE_SIZE}
+              disabled={listLoading}
+              onPageChange={setPage}
+            />
           </div>
 
           <div className="min-w-0 space-y-3">
