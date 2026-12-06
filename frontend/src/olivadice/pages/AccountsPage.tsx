@@ -323,9 +323,10 @@ export function AccountsPage({ token, bot, accounts, selectBot, notify }: Props)
                           </span>
                         )}
                       </div>
-                      <p className="mt-1 break-all font-mono text-xs text-muted-foreground">
-                        {account.model || t('shell.account.unspecifiedModel')} · {account.hash}
-                      </p>
+                      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 break-all font-mono text-xs text-muted-foreground">
+                        <span>{account.model || t('shell.account.unspecifiedModel')}</span>
+                        <span className="opacity-75">{account.hash}</span>
+                      </div>
                     </div>
                     <Button
                       type="button"

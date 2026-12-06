@@ -606,8 +606,9 @@ export function DecksPage({ token, bot, notify }: Props) {
                       <div className="break-all font-mono text-sm font-medium text-foreground">
                         {file.name}
                       </div>
-                      <div className="mt-1 font-mono text-xs tabular-nums text-muted-foreground">
-                        {kindLabel[file.kind] || file.kind} · {(file.size / 1024).toFixed(1)} KiB
+                      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-xs tabular-nums text-muted-foreground">
+                        <span>{kindLabel[file.kind] || file.kind}</span>
+                        <span>{(file.size / 1024).toFixed(1)} KiB</span>
                       </div>
                       <div
                         className="mt-2 font-mono text-xs font-medium tabular-nums"
@@ -688,9 +689,10 @@ export function DecksPage({ token, bot, notify }: Props) {
                             <div className="break-all text-sm font-semibold text-foreground">
                               {entry.name}
                             </div>
-                            <div className="mt-1 break-words font-mono text-xs tabular-nums text-muted-foreground">
-                              {kindLabel[entry.kind] || entry.kind} · {entry.author} ·{' '}
-                              {entry.version}
+                            <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 break-words font-mono text-xs tabular-nums text-muted-foreground">
+                              <span>{kindLabel[entry.kind] || entry.kind}</span>
+                              <span>{entry.author}</span>
+                              <span>{entry.version}</span>
                             </div>
                           </div>
                           <DownloadCloud className="h-4 w-4 shrink-0 text-primary" />

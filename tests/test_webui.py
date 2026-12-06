@@ -509,6 +509,16 @@ class WebUITest(unittest.TestCase):
             status, body = request('/api/accounts', {'Authorization': 'Bearer test-token'})
             self.assertEqual(status, 200)
             self.assertEqual(json.loads(body)['accounts'][1]['hash'], 'bot-1')
+            status, body = request('/api/summary?bot=bot-1', {'Authorization': 'Bearer test-token'})
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body), {
+                'settings': 2,
+                'enabled': True,
+                'replies': 1,
+                'docs': 1,
+                'decks': 2,
+                'masterCommand': '.master test-key',
+            })
             status, body = request('/api/replies?bot=bot-1', {'Authorization': 'Bearer test-token'})
             self.assertEqual(status, 200)
             reply_payload = json.loads(body)
@@ -896,6 +906,28 @@ class WebUITest(unittest.TestCase):
         accounts = bridge.request(proc, {'method': 'GET', 'path': '/api/accounts'})
         self.assertEqual(accounts['version'], bridge.plugin_version())
         self.assertEqual(accounts['accounts'][1]['hash'], 'bot-1')
+        summary = bridge.request(proc, {'method': 'GET', 'path': '/api/summary?bot=bot-1'})
+        self.assertEqual(summary, {
+            'settings': len(service.switches(proc, 'bot-1')),
+            'enabled': True,
+            'replies': len(service.replies(proc, 'bot-1')),
+            'docs': len(service.help_docs(proc, 'bot-1')),
+            'decks': service.deck_group_count(proc, 'bot-1'),
+            'masterCommand': '.master test-key',
+        })
+        unity_summary = bridge.request(proc, {'method': 'GET', 'path': '/api/summary?bot=unity'})
+        self.assertEqual(unity_summary, {
+            'settings': 0,
+            'enabled': False,
+            'replies': 0,
+            'docs': 0,
+            'decks': 0,
+            'masterCommand': '.master test-key',
+        })
+        with patch.object(service, '_help_defaults', side_effect=AssertionError('should not scan help defaults')):
+            self.assertEqual(service.dashboard_summary(proc, 'bot-1')['docs'], 1)
+        with self.assertRaises(service.InvalidInput):
+            bridge.request(proc, {'method': 'GET', 'path': '/api/summary?bot=unknown-bot'})
         replies = bridge.request(proc, {'method': 'GET', 'path': '/api/replies?bot=bot-1'})
         self.assertEqual(set(replies), {'replies', 'reply_tools'})
         self.assertEqual(replies['replies'], service.replies(proc, 'bot-1'))

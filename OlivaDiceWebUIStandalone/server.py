@@ -474,6 +474,14 @@ def handler_factory(proc, token):
             try:
                 if path.path == '/api/accounts':
                     self._send(200, {'accounts': service.accounts(proc), 'version': plugin_version()})
+                elif path.path == '/api/summary':
+                    summary = service.dashboard_summary(proc, bot_hash)
+                    try:
+                        command = gui_parity.master_command()
+                    except (AttributeError, TypeError):
+                        command = None
+                    summary['masterCommand'] = command
+                    self._send(200, summary)
                 elif path.path == '/api/server-config':
                     self._send(200, network_state())
                 elif path.path == '/api/switches':

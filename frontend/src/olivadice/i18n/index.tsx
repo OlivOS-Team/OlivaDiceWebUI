@@ -146,10 +146,13 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
       if (account.hash === 'unity') return t('shell.scope.global');
       const unknown = t('shell.account.unknownPlatform');
       const platform = account.platform === '未知平台' ? unknown : account.platform;
-      if (platform && account.id) return `${platform} · ${account.id}`;
+      if (platform && account.id) return `${platform} (${account.id})`;
       if (account.label === '未知平台') return unknown;
+      if (account.label.startsWith('未知平台 (')) {
+        return `${unknown} (${account.label.slice('未知平台 ('.length)}`;
+      }
       if (account.label.startsWith('未知平台 · ')) {
-        return `${unknown} · ${account.label.slice('未知平台 · '.length)}`;
+        return `${unknown} (${account.label.slice('未知平台 · '.length)})`;
       }
       return account.label || account.hash;
     },

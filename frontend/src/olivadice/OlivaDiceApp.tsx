@@ -25,17 +25,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
-import {
-  api,
-  botQuery,
-  standalone,
-  type Account,
-  type Deck,
-  type HelpDoc,
-  type Relations,
-  type RepliesResponse,
-  type Setting,
-} from './api';
+import { api, botQuery, standalone, type Account, type Relations } from './api';
 import olivaLogo from './assets/olivos.svg?raw';
 import { useI18n, type TranslationKey } from './i18n';
 import {
@@ -210,6 +200,15 @@ const KPI_CELL_BORDERS = [
   'border-t border-l border-border xl:border-t-0',
 ] as const;
 
+type DashboardSummary = {
+  settings: number;
+  enabled: boolean;
+  replies: number;
+  docs: number;
+  decks: number;
+  masterCommand: string | null;
+};
+
 function Dashboard({
   token,
   bot,
@@ -248,20 +247,6 @@ function Dashboard({
   }, []);
 
   React.useEffect(() => {
-    let active = true;
-    void api<{ command: string | null }>('/api/master-command', token)
-      .then(result => {
-        if (active) setMasterCommand(result.command);
-      })
-      .catch(() => {
-        if (active) setMasterCommand(null);
-      });
-    return () => {
-      active = false;
-    };
-  }, [token]);
-
-  React.useEffect(() => {
     setCopied(false);
     return () => {
       if (copyTimerRef.current !== null) {
@@ -272,34 +257,31 @@ function Dashboard({
   }, [masterCommand]);
 
   React.useEffect(() => {
-    if (!scope) {
-      setLoading(false);
-      return;
-    }
     let active = true;
-    setLoading(true);
-    Promise.allSettled([
-      api<{ switches: Setting[] }>(`/api/switches${botQuery(scope)}`, token),
-      api<RepliesResponse>(`/api/replies${botQuery(scope)}`, token),
-      api<{ docs: HelpDoc[] }>(`/api/help${botQuery(scope)}`, token),
-      api<{ decks: Deck[]; groupCount: number }>(`/api/decks${botQuery(scope)}`, token),
-    ]).then(results => {
-      if (!active) return;
-      const [a, b, c, d] = results;
-      setStats({
-        settings: a.status === 'fulfilled' ? a.value.switches.length : 0,
-        enabled:
-          a.status === 'fulfilled' &&
-          a.value.switches.some(item => item.key === 'globalEnable' && item.value === 1),
-        replies: b.status === 'fulfilled' ? b.value.replies.length : 0,
-        docs: c.status === 'fulfilled' ? c.value.docs.length : 0,
-        decks: d.status === 'fulfilled' ? d.value.groupCount : 0,
+    const targetBot = scope || 'unity';
+    setLoading(Boolean(scope));
+    void api<DashboardSummary>(`/api/summary${botQuery(targetBot)}`, token)
+      .then(result => {
+        if (!active) return;
+        setStats({
+          settings: result.settings,
+          enabled: result.enabled,
+          replies: result.replies,
+          docs: result.docs,
+          decks: result.decks,
+        });
+        setMasterCommand(result.masterCommand);
+        setLoading(false);
+      })
+      .catch(cause => {
+        if (!active) return;
+        setStats({ settings: 0, enabled: false, replies: 0, docs: 0, decks: 0 });
+        setMasterCommand(null);
+        notify((cause as Error).message || tRef.current('dashboard.partialStatsFailed'), {
+          kind: 'error',
+        });
+        setLoading(false);
       });
-      if (results.some(result => result.status === 'rejected')) {
-        notify(tRef.current('dashboard.partialStatsFailed'), { kind: 'error' });
-      }
-      setLoading(false);
-    });
     return () => {
       active = false;
     };
@@ -488,8 +470,9 @@ function Dashboard({
                   <div className="break-words text-sm font-semibold text-foreground sm:text-base">
                     {translateAccountLabel(current)}
                   </div>
-                  <div className="mt-1.5 break-all font-mono text-xs text-muted-foreground">
-                    {current.model || t('shell.account.defaultModel')} · {scope}
+                  <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 break-all font-mono text-xs text-muted-foreground">
+                    <span>{current.model || t('shell.account.defaultModel')}</span>
+                    <span className="opacity-75">{scope}</span>
                   </div>
                 </div>
                 <div className="mt-4 flex flex-wrap gap-2">
@@ -686,14 +669,15 @@ function OlivaDiceShell({
       setLoading(true);
       setConnectError('');
       try {
-        const result = await api<{ accounts: Account[]; version: string }>('/api/accounts', key);
+        const accountsPromise = api<{ accounts: Account[]; version: string }>('/api/accounts', key);
+        const relationsPromise = api<Relations>('/api/relations', key).catch((): Relations => ({
+          available: false,
+          accountHashes: [],
+          relations: [],
+        }));
+        const result = await accountsPromise;
         if (seq !== connectSeqRef.current) return;
-        let nextRelations: Relations = { available: false, accountHashes: [], relations: [] };
-        try {
-          nextRelations = await api<Relations>('/api/relations', key);
-        } catch {
-          /* Keep empty relations when OlivaDiceMaster is unavailable. */
-        }
+        const nextRelations = await relationsPromise;
         if (seq !== connectSeqRef.current) return;
 
         const stored = standalone ? readSession('olivadice-bot') : null;

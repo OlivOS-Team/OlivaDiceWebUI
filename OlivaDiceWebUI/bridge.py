@@ -73,6 +73,14 @@ def _get(proc, path, query):
     bot_hash = query.get('bot', ['unity'])[0]
     if path == '/api/accounts':
         return {'accounts': service.accounts(proc), 'version': plugin_version()}
+    if path == '/api/summary':
+        summary = service.dashboard_summary(proc, bot_hash)
+        try:
+            command = gui_parity.master_command()
+        except (AttributeError, TypeError):
+            command = None
+        summary['masterCommand'] = command
+        return summary
     if path == '/api/switches':
         return {'switches': service.switches(proc, bot_hash)}
     if path == '/api/replies':

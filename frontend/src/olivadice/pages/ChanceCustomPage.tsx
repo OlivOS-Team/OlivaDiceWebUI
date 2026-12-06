@@ -688,13 +688,14 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
                           P{item.priority}
                         </span>
                       </div>
-                      <p className="mt-1 truncate text-xs text-muted-foreground">
-                        {matchTypeLabels[item.matchType]}
-                        {' · '}
-                        {matchPlaceLabels[item.matchPlace]}
-                        {' · '}
-                        {item.value || t('replies.emptyReply')}
-                      </p>
+                      <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+                        <span className="shrink-0 font-mono text-[11px]">
+                          {matchTypeLabels[item.matchType]} / {matchPlaceLabels[item.matchPlace]}
+                        </span>
+                        <span className="min-w-0 flex-1 truncate opacity-85">
+                          {item.value || t('replies.emptyReply')}
+                        </span>
+                      </div>
                     </button>
                   );
                 })
@@ -962,10 +963,10 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
                         <div className="break-all text-sm font-semibold text-foreground">
                           {item.name}
                         </div>
-                        <div className="mt-1 font-mono text-xs tabular-nums text-muted-foreground">
-                          {item.author || t('chance.packages.unknownAuthor')} ·{' '}
-                          {item.version || t('chance.packages.noVersion')} ·{' '}
-                          {t('chance.packages.ruleCount', { count: item.ruleCount })}
+                        <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-xs tabular-nums text-muted-foreground">
+                          <span>{item.author || t('chance.packages.unknownAuthor')}</span>
+                          <span>{item.version || t('chance.packages.noVersion')}</span>
+                          <span>{t('chance.packages.ruleCount', { count: item.ruleCount })}</span>
                         </div>
                       </div>
                     </div>

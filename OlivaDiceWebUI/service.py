@@ -139,9 +139,66 @@ def accounts(proc):
             name = str(platform.get('platform', '未知平台'))
             model = str(platform.get('model', ''))
             bot_id = str(getattr(info, 'id', bot_hash))
-            result.append({'hash': bot_hash, 'label': '{} · {}'.format(name, bot_id),
+            result.append({'hash': bot_hash, 'label': '{} ({})'.format(name, bot_id),
                            'platform': name, 'model': model, 'id': bot_id})
         return result
+
+
+def dashboard_summary(proc, bot_hash):
+    """Return lightweight dashboard counters directly from memory."""
+    _check_account(proc, bot_hash)
+    with LOCK:
+        if bot_hash == 'unity':
+            return {
+                'settings': 0,
+                'enabled': False,
+                'replies': 0,
+                'docs': 0,
+                'decks': 0,
+            }
+        core = _core()
+        console = getattr(core, 'console', None)
+        switch_values = (
+            getattr(console, 'dictConsoleSwitch', {}).get(bot_hash, {})
+            if console is not None else {}
+        )
+        if not isinstance(switch_values, dict):
+            switch_values = {}
+        settings_count = sum(1 for value in switch_values.values() if type(value) is int)
+        global_enable = switch_values.get('globalEnable')
+        enabled = type(global_enable) is int and global_enable == 1
+
+        msg_custom = getattr(core, 'msgCustom', None)
+        reply_values = (
+            getattr(msg_custom, 'dictStrCustomDict', {}).get(bot_hash, {})
+            if msg_custom is not None else {}
+        )
+        replies_count = (
+            sum(1 for key, value in reply_values.items()
+                if isinstance(key, str) and isinstance(value, str))
+            if isinstance(reply_values, dict) else 0
+        )
+
+        help_data = getattr(core, 'helpDocData', None)
+        if help_data is None:
+            docs_count = 0
+        else:
+            _ensure_help_loaded(core, bot_hash)
+            help_values = getattr(help_data, 'dictHelpDoc', {}).get(bot_hash, {})
+            docs_count = (
+                sum(1 for key, value in help_values.items()
+                    if isinstance(key, str) and isinstance(value, str))
+                if isinstance(help_values, dict) else 0
+            )
+
+        decks_count = deck_group_count(proc, bot_hash)
+        return {
+            'settings': settings_count,
+            'enabled': enabled,
+            'replies': replies_count,
+            'docs': docs_count,
+            'decks': decks_count,
+        }
 
 
 def switches(proc, bot_hash):
