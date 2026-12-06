@@ -1081,10 +1081,11 @@ class WebUITest(unittest.TestCase):
         try:
             od_proc = FakeProc()
             od_proc.get_plugin_list = lambda: ['OlivaDiceCore', 'OlivaDiceOdyssey']
-            mlist = bridge.request(
-                od_proc,
-                {'method': 'GET', 'path': '/api/deck-market/list?page=2&pageSize=2'},
-            )
+            with patch.dict(sys.modules, {'requests': None}):
+                mlist = bridge.request(
+                    od_proc,
+                    {'method': 'GET', 'path': '/api/deck-market/list?page=2&pageSize=2'},
+                )
             self.assertTrue(mlist['available'])
             self.assertEqual(mlist['total'], 5)
             self.assertEqual(mlist['page'], 2)

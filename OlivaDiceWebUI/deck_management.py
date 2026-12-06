@@ -160,10 +160,10 @@ def market(proc, refresh=False):
     odyssey = _odyssey(proc)
     if odyssey is None:
         return {'available': False, 'decks': []}
-    import requests
     with service.LOCK:
         cached = odyssey.webTool.gExtiverseDeck
     if refresh or not isinstance(cached, dict) or not cached:
+        import requests
         url = odyssey.cnmodsData.strExtiverseDeckMain
         response = requests.get(url, timeout=15, proxies=service._core().webTool.get_system_proxy(),
                                 headers={'User-Agent': service._core().data.bot_version_short_header})
