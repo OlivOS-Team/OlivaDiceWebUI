@@ -579,14 +579,14 @@ export function DecksPage({ token, bot, notify }: Props) {
                               'transition-colors focus-visible:outline-none focus-visible:ring-1 ' +
                               'focus-visible:ring-inset focus-visible:ring-ring',
                             isSelected
-                              ? 'bg-accent/60 text-foreground'
-                              : 'text-foreground hover:bg-muted/50',
+                              ? 'bg-accent text-accent-foreground'
+                              : 'text-foreground hover:bg-accent/45',
                           )}
                         >
                           <Files
                             className={cn(
                               'h-3.5 w-3.5 shrink-0',
-                              isSelected ? 'text-primary' : 'text-muted-foreground',
+                              isSelected ? 'text-accent-foreground' : 'text-muted-foreground',
                             )}
                           />
                           <span className="min-w-0 flex-1 truncate text-sm font-medium">

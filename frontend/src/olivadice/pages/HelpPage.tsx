@@ -656,8 +656,8 @@ export function HelpPage({
                           'focus-visible:outline-none focus-visible:ring-1 ' +
                           'focus-visible:ring-inset focus-visible:ring-ring',
                         isSelected
-                          ? 'bg-accent/60 font-medium text-foreground'
-                          : 'text-foreground hover:bg-accent/30',
+                          ? 'bg-accent font-medium text-accent-foreground'
+                          : 'text-foreground hover:bg-accent/45',
                       )}
                     >
                       <span className="min-w-0 truncate">{doc.key}</span>

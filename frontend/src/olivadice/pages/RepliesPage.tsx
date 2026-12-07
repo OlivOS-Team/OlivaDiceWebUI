@@ -912,11 +912,16 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
                         'block w-full px-3 py-2.5 text-left transition-colors ' +
                           'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset ' +
                           'focus-visible:ring-ring',
-                        isSelected ? 'bg-accent/60 text-foreground' : 'hover:bg-accent/30',
+                        isSelected ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/45',
                       )}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="min-w-0 truncate font-mono text-xs font-medium text-foreground sm:text-sm">
+                        <span
+                          className={cn(
+                            'min-w-0 truncate font-mono text-xs font-medium sm:text-sm',
+                            isSelected ? 'text-accent-foreground' : 'text-foreground',
+                          )}
+                        >
                           {item.key}
                         </span>
                         {item.modified && (

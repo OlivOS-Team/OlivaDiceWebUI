@@ -368,7 +368,7 @@ export function LanguageMenu({
                 )}
               >
                 <span>{LANGUAGE_META[code].label}</span>
-                {active && <Check className="h-3.5 w-3.5 shrink-0 text-primary" />}
+                {active && <Check className="h-3.5 w-3.5 shrink-0 text-accent-foreground" />}
               </button>
             );
           })}
@@ -677,7 +677,9 @@ export function Select({
               )}
             >
               <span className="min-w-0 flex-1 truncate">{option.label}</span>
-              {option.value === value && <Check className="h-4 w-4 shrink-0 text-primary" />}
+              {option.value === value && (
+                <Check className="h-4 w-4 shrink-0 text-accent-foreground" />
+              )}
             </button>
           ))}
         </div>
