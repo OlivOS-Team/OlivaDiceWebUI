@@ -975,7 +975,7 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
                         <span className="min-w-0 flex-1 truncate font-mono text-xs font-medium text-foreground sm:text-sm">
                           {item.key}
                         </span>
-                        <span className="shrink-0 rounded-sm border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] leading-none tabular-nums text-muted-foreground">
+                        <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
                           P{item.priority}
                         </span>
                       </div>
@@ -1028,7 +1028,7 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
                   }
                   meta={creating ? t('chance.rules.creatingBadge') : t('chance.rules.editingBadge')}
                   action={
-                    <span className="shrink-0 whitespace-nowrap rounded-sm border border-border bg-card px-2 py-0.5 font-mono text-xs tabular-nums text-muted-foreground">
+                    <span className="shrink-0 whitespace-nowrap font-mono text-xs tabular-nums text-muted-foreground">
                       {t('chance.rules.replyLength', { count: draft.value.length })}
                     </span>
                   }
@@ -1211,65 +1211,69 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
       {tab === 'packages' && (
         <div className="space-y-4">
           {state.packages.length ? (
-            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-              {state.packages.map(item => (
-                <div
-                  key={item.name}
-                  className="flex min-w-0 flex-col justify-between rounded-lg border border-border bg-card p-4"
-                >
-                  <div>
-                    <div className="flex items-start gap-2.5">
-                      <Package className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-                      <div className="min-w-0 flex-1">
-                        <div className="break-all text-sm font-semibold text-foreground">
+            <div className="overflow-hidden rounded-lg border border-border bg-card">
+              <div className="divide-y divide-border">
+                {state.packages.map(item => (
+                  <div
+                    key={item.name}
+                    className="flex flex-col gap-3 px-4 py-3.5 transition-colors hover:bg-muted/35 lg:flex-row lg:items-center lg:justify-between"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                        <Package className="h-4 w-4 shrink-0 text-primary" />
+                        <span className="break-all text-sm font-semibold text-foreground">
                           {item.name}
-                        </div>
-                        <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-xs tabular-nums text-muted-foreground">
-                          <span>{item.author || t('chance.packages.unknownAuthor')}</span>
-                          <span>{item.version || t('chance.packages.noVersion')}</span>
-                          <span>{t('chance.packages.ruleCount', { count: item.ruleCount })}</span>
-                        </div>
+                        </span>
+                        <span className="font-mono text-xs text-muted-foreground">
+                          {item.author || t('chance.packages.unknownAuthor')}
+                        </span>
+                        <span className="font-mono text-xs tabular-nums text-muted-foreground">
+                          {item.version || t('chance.packages.noVersion')}
+                        </span>
+                        <span className="font-mono text-xs tabular-nums text-muted-foreground">
+                          {t('chance.packages.ruleCount', { count: item.ruleCount })}
+                        </span>
                       </div>
+                      <p className="mt-1.5 break-words text-xs leading-5 text-muted-foreground sm:text-sm">
+                        {item.description || t('chance.packages.noDescription')}
+                      </p>
                     </div>
-                    <p className="mt-2.5 min-h-8 break-words text-xs leading-5 text-muted-foreground sm:text-sm">
-                      {item.description || t('chance.packages.noDescription')}
-                    </p>
+                    <div className="flex shrink-0 flex-wrap gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void packageAction(item.name, 'reinstall')}
+                        disabled={busy}
+                      >
+                        <RotateCcw className="mr-1 h-3.5 w-3.5" />
+                        {t('chance.packages.reinstall')}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void packageAction(item.name, 'unbind')}
+                        disabled={busy}
+                      >
+                        <Link2Off className="mr-1 h-3.5 w-3.5" />
+                        {t('action.unbind')}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="text-destructive hover:border-destructive/50 hover:bg-destructive/10 hover:text-destructive"
+                        onClick={() => void packageAction(item.name, 'uninstall')}
+                        disabled={busy}
+                      >
+                        <Trash2 className="mr-1 h-3.5 w-3.5" />
+                        {t('action.uninstall')}
+                      </Button>
+                    </div>
                   </div>
-                  <div className="mt-4 flex flex-wrap gap-1.5 border-t border-border pt-3">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => void packageAction(item.name, 'reinstall')}
-                      disabled={busy}
-                    >
-                      <RotateCcw className="mr-1 h-3.5 w-3.5" />
-                      {t('chance.packages.reinstall')}
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => void packageAction(item.name, 'unbind')}
-                      disabled={busy}
-                    >
-                      <Link2Off className="mr-1 h-3.5 w-3.5" />
-                      {t('action.unbind')}
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="text-destructive hover:border-destructive/50 hover:bg-destructive/10 hover:text-destructive"
-                      onClick={() => void packageAction(item.name, 'uninstall')}
-                      disabled={busy}
-                    >
-                      <Trash2 className="mr-1 h-3.5 w-3.5" />
-                      {t('action.uninstall')}
-                    </Button>
-                  </div>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
           ) : (
             <Empty

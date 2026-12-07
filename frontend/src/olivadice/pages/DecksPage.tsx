@@ -515,7 +515,7 @@ export function DecksPage({ token, bot, notify }: Props) {
             {t('decks.scope.label')}
           </span>
           {bot === 'unity' ? (
-            <span className="inline-flex h-8 items-center rounded-sm border border-border bg-card px-3 font-mono text-xs font-medium text-foreground">
+            <span className="font-mono text-xs font-medium text-foreground">
               {t('shell.scope.shortGlobal')}
             </span>
           ) : (
@@ -548,7 +548,7 @@ export function DecksPage({ token, bot, notify }: Props) {
                 }}
                 placeholder={t('decks.loaded.searchPlaceholder')}
               />
-              <div className="flex items-center rounded-sm border border-border bg-bar/50 px-3 py-2 font-mono text-xs tabular-nums text-muted-foreground">
+              <div className="flex items-center px-1 font-mono text-xs tabular-nums text-muted-foreground">
                 {t('decks.loaded.summary', { groups: groupCount, sources: decks.length })}
               </div>
             </div>
@@ -671,7 +671,7 @@ export function DecksPage({ token, bot, notify }: Props) {
           <Busy />
         ) : (
           <>
-            <div className="mb-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-sm border border-border bg-bar/50 px-3 py-2 text-xs">
+            <div className="mb-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-border/70 pb-2 text-xs">
               <span className="inline-flex shrink-0 items-center gap-1.5 font-medium text-muted-foreground">
                 <FolderOpen className="h-3.5 w-3.5 text-primary" />
                 {t('decks.files.folder')}
@@ -720,33 +720,33 @@ export function DecksPage({ token, bot, notify }: Props) {
               </Button>
             </div>
             {filePageItems.length ? (
-              <>
-                <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+              <div className="overflow-hidden rounded-lg border border-border bg-card">
+                <div className="divide-y divide-border">
                   {filePageItems.map(file => (
                     <div
                       key={`${file.kind}:${file.name}`}
-                      className="flex min-w-0 items-start gap-3 rounded-lg border border-border bg-card p-3.5"
+                      className="flex min-w-0 items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/35"
                     >
-                      <Files className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                      <Files className="h-4 w-4 shrink-0 text-primary" />
                       <div className="min-w-0 flex-1">
                         <div className="break-all font-mono text-sm font-medium text-foreground">
                           {file.name}
                         </div>
-                        <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-xs tabular-nums text-muted-foreground">
+                        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-xs tabular-nums text-muted-foreground">
                           <span>{kindLabel[file.kind] || file.kind}</span>
                           <span>{(file.size / 1024).toFixed(1)} KiB</span>
-                        </div>
-                        <div
-                          className="mt-2 font-mono text-xs font-medium tabular-nums"
-                          style={{
-                            color: file.loaded
-                              ? 'hsl(var(--status-success))'
-                              : 'hsl(var(--status-warning))',
-                          }}
-                        >
-                          {file.loaded
-                            ? t('decks.files.loadedStatus', { count: file.groupCount })
-                            : t('decks.files.unloadedStatus')}
+                          <span
+                            className="font-medium"
+                            style={{
+                              color: file.loaded
+                                ? 'hsl(var(--status-success))'
+                                : 'hsl(var(--status-warning))',
+                            }}
+                          >
+                            {file.loaded
+                              ? t('decks.files.loadedStatus', { count: file.groupCount })
+                              : t('decks.files.unloadedStatus')}
+                          </span>
                         </div>
                       </div>
                       <Button
@@ -764,14 +764,13 @@ export function DecksPage({ token, bot, notify }: Props) {
                   ))}
                 </div>
                 <PaginationBar
-                  className="mt-3 rounded-lg border"
                   page={currentFilesPage}
                   pageCount={filesPageCount}
                   total={files.length}
                   pageSize={PAGE_SIZE}
                   onPageChange={setFilesPage}
                 />
-              </>
+              </div>
             ) : (
               <Empty
                 title={t('decks.files.emptyTitle')}
@@ -811,52 +810,58 @@ export function DecksPage({ token, bot, notify }: Props) {
               </Button>
             </div>
             {marketItems.length ? (
-              <>
+              <div className="overflow-hidden rounded-lg border border-border bg-card">
                 <div
                   className={cn(
-                    'grid gap-2 transition-opacity md:grid-cols-2 xl:grid-cols-3',
+                    'divide-y divide-border transition-opacity',
                     loadingMarket && 'opacity-60',
                   )}
                 >
                   {marketItems.map(entry => (
                     <div
                       key={`${entry.kind}:${entry.name}`}
-                      className="flex min-w-0 flex-col justify-between rounded-lg border border-border bg-card p-4"
+                      className="flex flex-col gap-3 px-4 py-3.5 transition-colors hover:bg-muted/35 sm:flex-row sm:items-start sm:justify-between"
                     >
-                      <div>
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0 flex-1">
-                            <div className="break-all text-sm font-semibold text-foreground">
-                              {entry.name}
-                            </div>
-                            <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 break-words font-mono text-xs tabular-nums text-muted-foreground">
-                              <span>{kindLabel[entry.kind] || entry.kind}</span>
-                              <span>{entry.author}</span>
-                              <span>{entry.version}</span>
-                            </div>
-                          </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
                           <DownloadCloud className="h-4 w-4 shrink-0 text-primary" />
+                          <span className="break-all text-sm font-semibold text-foreground">
+                            {entry.name}
+                          </span>
+                          <span className="font-mono text-xs tabular-nums text-muted-foreground">
+                            {kindLabel[entry.kind] || entry.kind}
+                          </span>
+                          {entry.author && (
+                            <span className="break-words font-mono text-xs text-muted-foreground">
+                              {entry.author}
+                            </span>
+                          )}
+                          {entry.version && (
+                            <span className="font-mono text-xs tabular-nums text-muted-foreground">
+                              {entry.version}
+                            </span>
+                          )}
                         </div>
-                        <p className="mt-2.5 line-clamp-3 min-h-12 break-words text-xs leading-5 text-muted-foreground sm:text-sm">
-                          {entry.description}
-                        </p>
+                        {entry.description && (
+                          <p className="mt-1.5 line-clamp-2 break-words text-xs leading-5 text-muted-foreground sm:text-sm">
+                            {entry.description}
+                          </p>
+                        )}
                       </div>
-                      <div className="mt-3 border-t border-border pt-3">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={busy}
-                          onClick={() => void installMarket(entry)}
-                        >
-                          {t('decks.market.installTo', { scope: scopeName })}
-                        </Button>
-                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="shrink-0 self-start"
+                        disabled={busy}
+                        onClick={() => void installMarket(entry)}
+                      >
+                        {t('decks.market.installTo', { scope: scopeName })}
+                      </Button>
                     </div>
                   ))}
                 </div>
                 <PaginationBar
-                  className="mt-3 rounded-lg border"
                   page={currentMarketPage}
                   pageCount={marketPageCount}
                   total={marketFilteredCount}
@@ -864,7 +869,7 @@ export function DecksPage({ token, bot, notify }: Props) {
                   disabled={loadingMarket}
                   onPageChange={setMarketPage}
                 />
-              </>
+              </div>
             ) : loadingMarket ? (
               <Busy />
             ) : (

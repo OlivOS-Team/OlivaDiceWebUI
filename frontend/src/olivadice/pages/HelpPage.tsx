@@ -664,7 +664,7 @@ export function HelpPage({
                       {doc.modified && (
                         <span
                           aria-hidden="true"
-                          className="h-1.5 w-1.5 shrink-0 rounded-[1px] bg-primary"
+                          className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary"
                         />
                       )}
                     </button>
@@ -713,7 +713,7 @@ export function HelpPage({
                       : undefined
                   }
                   action={
-                    <span className="shrink-0 whitespace-nowrap rounded-sm border border-border bg-card px-2 py-0.5 font-mono text-xs tabular-nums text-muted-foreground">
+                    <span className="shrink-0 whitespace-nowrap font-mono text-xs tabular-nums text-muted-foreground">
                       {t('common.unit.charsLimit', { count: draft.length, limit: HELP_LIMIT })}
                     </span>
                   }

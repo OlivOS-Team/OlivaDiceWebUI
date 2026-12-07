@@ -297,27 +297,31 @@ export function AccountsPage({ token, bot, accounts, selectBot, notify }: Props)
             <div className="divide-y divide-border">
               {botAccounts.map(account => {
                 const active = bot === account.hash;
+                const muted = bot === 'unity';
                 return (
                   <div
                     key={account.hash}
                     className={cn(
                       'flex flex-wrap items-center gap-3 px-4 py-3 transition-colors',
-                      active ? 'bg-accent/60' : 'hover:bg-accent/25',
+                      active
+                        ? 'bg-accent/60'
+                        : muted
+                          ? 'opacity-75 hover:bg-muted/40 hover:opacity-100'
+                          : 'hover:bg-accent/25',
                     )}
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="min-w-0 break-words text-sm font-semibold text-foreground">
+                        <h3
+                          className={cn(
+                            'min-w-0 break-words text-sm font-semibold',
+                            muted ? 'text-muted-foreground' : 'text-foreground',
+                          )}
+                        >
                           {translateAccountLabel(account)}
                         </h3>
                         {active && (
-                          <span
-                            className={
-                              'shrink-0 whitespace-nowrap rounded-sm border border-primary/40 ' +
-                              'bg-primary/10 px-1.5 py-0.5 font-mono text-[11px] font-medium ' +
-                              'leading-none text-primary'
-                            }
-                          >
+                          <span className="shrink-0 whitespace-nowrap font-mono text-[11px] font-medium text-primary">
                             {t('accounts.currentBadge')}
                           </span>
                         )}
