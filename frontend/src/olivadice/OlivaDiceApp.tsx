@@ -198,16 +198,16 @@ function BrandMark({ compact = false, onClick }: { compact?: boolean; onClick?: 
   const body = (
     <>
       <LogoMark className={compact ? 'h-7 w-7' : 'h-8 w-8'} />
-      <span className="flex min-w-0 flex-col justify-center leading-none">
+      <span className="flex min-w-0 flex-col items-center justify-center text-center font-mono leading-none">
         <span
           className={cn(
-            'truncate font-semibold leading-tight tracking-tight text-brand-500',
+            'truncate font-semibold leading-tight text-brand-500',
             compact ? 'text-[13px] sm:text-sm' : 'text-sm',
           )}
         >
           {t('app.name')}
         </span>
-        <span className="mt-0.5 font-mono text-[10px] font-semibold leading-none tracking-wider text-muted-foreground">
+        <span className="mt-0.5 pl-[0.05em] text-[10px] font-semibold leading-none tracking-wider text-muted-foreground">
           WebUI
         </span>
       </span>
