@@ -188,13 +188,11 @@ export function scrollIntoViewOnMobile(target: HTMLElement | null) {
 }
 
 export function PanelBar({
-  index,
   title,
   meta,
   action,
   className,
 }: {
-  index?: string;
   title: React.ReactNode;
   meta?: React.ReactNode;
   action?: React.ReactNode;
@@ -208,11 +206,6 @@ export function PanelBar({
       )}
     >
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-        {index && (
-          <span className="shrink-0 font-mono text-xs font-semibold tabular-nums text-primary">
-            {index} /
-          </span>
-        )}
         <div className="min-w-0 break-words text-sm font-semibold text-bar-foreground">{title}</div>
         {meta && (
           <div className="min-w-0 break-words font-mono text-xs tabular-nums text-muted-foreground">

@@ -555,7 +555,6 @@ export function DecksPage({ token, bot, notify }: Props) {
             <div className="grid gap-3 lg:min-h-[500px] lg:grid-cols-[300px_minmax(0,1fr)]">
               <div className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-card">
                 <PanelBar
-                  index="01"
                   title={t('decks.tab.loaded')}
                   meta={
                     <span className="font-mono tabular-nums">
@@ -619,7 +618,6 @@ export function DecksPage({ token, bot, notify }: Props) {
                 className="flex min-w-0 scroll-mt-28 flex-col overflow-hidden rounded-lg border border-border bg-card"
               >
                 <PanelBar
-                  index="02"
                   title={active ? deckDisplayName(active.name) : t('decks.loaded.groupsTitle')}
                   meta={active ? t('decks.loaded.groupCount', { count: active.count }) : undefined}
                 />

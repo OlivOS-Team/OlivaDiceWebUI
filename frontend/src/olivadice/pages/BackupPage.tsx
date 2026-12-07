@@ -272,10 +272,7 @@ export function BackupPage({ token, notify, onDirtyChange }: Props) {
             </Button>
           </div>
           <div className="max-w-2xl overflow-hidden rounded-lg border border-border bg-card">
-            <PanelBar
-              index="01"
-              title={t('backup.title')}
-            />
+            <PanelBar title={t('backup.title')} />
             <div className="divide-y divide-border">
               <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
                 <div className="min-w-0 flex-1 text-sm font-medium text-foreground">

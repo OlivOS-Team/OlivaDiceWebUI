@@ -290,7 +290,6 @@ export function AccountsPage({ token, bot, accounts, selectBot, notify }: Props)
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="min-w-0 overflow-hidden rounded-lg border border-border bg-card">
           <PanelBar
-            index="01"
             title={t('accounts.title')}
             meta={t('common.unit.items', { count: botAccounts.length })}
           />
@@ -352,7 +351,6 @@ export function AccountsPage({ token, bot, accounts, selectBot, notify }: Props)
 
         <div className="h-fit min-w-0 overflow-hidden rounded-lg border border-border bg-card">
           <PanelBar
-            index="02"
             title={t('accounts.masters.title')}
             meta={
               bot !== 'unity' && !loading
@@ -444,7 +442,6 @@ export function AccountsPage({ token, bot, accounts, selectBot, notify }: Props)
 
       <div className="mt-3 overflow-hidden rounded-lg border border-border bg-card">
         <PanelBar
-          index="03"
           title={t('accounts.relations.title')}
           meta={
             relations.available
@@ -545,7 +542,6 @@ export function AccountsPage({ token, bot, accounts, selectBot, notify }: Props)
 
       <div className="mt-3 overflow-hidden rounded-lg border border-border bg-card">
         <PanelBar
-          index="04"
           title={t('accounts.migration.title')}
           meta={current && bot !== 'unity' ? translateAccountLabel(current) : undefined}
         />

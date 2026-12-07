@@ -702,7 +702,6 @@ export function CensorPage({ token, bot, notify }: Props) {
         <div className="grid items-start gap-3 lg:grid-cols-[minmax(280px,0.85fr)_minmax(0,1.15fr)]">
           <div className="min-w-0 overflow-hidden rounded-lg border border-border bg-card">
             <PanelBar
-              index="01"
               title={t('censor.list.title')}
               meta={t('censor.list.count', { count: totalCount })}
               action={
@@ -799,10 +798,7 @@ export function CensorPage({ token, bot, notify }: Props) {
 
           <div className="min-w-0 space-y-3">
             <div className="overflow-hidden rounded-lg border border-border bg-card">
-              <PanelBar
-                index="02"
-                title={t('censor.add.title')}
-              />
+              <PanelBar title={t('censor.add.title')} />
               <div className="p-4">
                 <p className="text-xs leading-5 text-muted-foreground">{t('censor.add.hint')}</p>
                 <Textarea

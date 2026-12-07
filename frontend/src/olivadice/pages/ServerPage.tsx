@@ -220,10 +220,7 @@ export function ServerPage({ token, notify, onDirtyChange }: Props) {
 
             <div className="min-w-0 space-y-3">
               <div className="overflow-hidden rounded-lg border border-border bg-card">
-                <PanelBar
-                  index="01"
-                  title={t('server.active.title')}
-                />
+                <PanelBar title={t('server.active.title')} />
                 <div className="divide-y divide-border text-xs sm:text-sm">
                   <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-4 py-2.5">
                     <span className="shrink-0 text-muted-foreground">
@@ -252,10 +249,7 @@ export function ServerPage({ token, notify, onDirtyChange }: Props) {
                 }
                 className="overflow-hidden rounded-lg border border-border bg-card"
               >
-                <PanelBar
-                  index="02"
-                  title={t('server.afterRestart.title')}
-                />
+                <PanelBar title={t('server.afterRestart.title')} />
                 <div className="divide-y divide-border text-xs sm:text-sm">
                   <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-4 py-2.5">
                     <span className="shrink-0 text-muted-foreground">

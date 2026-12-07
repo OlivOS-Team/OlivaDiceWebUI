@@ -120,6 +120,121 @@
   }
 }
 
+/* Side navigation shell: symmetric open/close animations and touch swipe gestures
+   (aligned with OlivOS WebUI). */
+html:has(#od-shell[data-nav-layout='side']) {
+  overscroll-behavior-x: contain;
+}
+
+body.od-sidebar-open {
+  overflow: hidden;
+}
+
+#od-sidebar,
+#od-sidebar-nav,
+#od-sidebar-backdrop,
+#od-shell[data-nav-layout='side'] #od-shell-header,
+#od-shell[data-nav-layout='side'] #od-shell-main {
+  touch-action: pan-y pinch-zoom;
+}
+
+#od-sidebar {
+  transform: translateX(-102%);
+  visibility: hidden;
+  pointer-events: none;
+  will-change: transform;
+  transition:
+    transform 180ms ease,
+    visibility 0s linear 180ms;
+}
+
+#od-shell[data-sidebar-open='true'] #od-sidebar {
+  transform: translateX(0);
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    transform 180ms ease,
+    visibility 0s;
+}
+
+#od-sidebar-backdrop {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 180ms ease,
+    visibility 0s linear 180ms;
+}
+
+#od-shell[data-sidebar-open='true'] #od-sidebar-backdrop {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    opacity 180ms ease,
+    visibility 0s;
+}
+
+@media (min-width: 1024px) {
+  body.od-sidebar-open {
+    overflow-y: auto;
+  }
+
+  #od-sidebar-backdrop {
+    display: none;
+  }
+
+  #od-shell-content {
+    padding-left: 15rem;
+    transition: padding-left 180ms ease;
+  }
+
+  #od-shell[data-sidebar-collapsed='true'] #od-shell-content {
+    padding-left: 0;
+  }
+
+  #od-shell:not([data-sidebar-collapsed='true']) #od-sidebar {
+    transform: translateX(0);
+    visibility: visible;
+    pointer-events: auto;
+    transition:
+      transform 180ms ease,
+      visibility 0s;
+  }
+
+  #od-shell[data-sidebar-collapsed='true'] #od-sidebar {
+    transform: translateX(-102%);
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      transform 180ms ease,
+      visibility 0s linear 180ms;
+  }
+}
+
+#od-shell[data-sidebar-swiping='true'] #od-sidebar,
+#od-shell[data-sidebar-swiping='true'] #od-sidebar-backdrop {
+  visibility: visible;
+  pointer-events: none;
+  transition: none;
+}
+
+#od-shell[data-sidebar-swiping='true'] #od-sidebar {
+  transform: translateX(calc((var(--od-sidebar-swipe-progress, 0) - 1) * 100%));
+}
+
+#od-shell[data-sidebar-swiping='true'] #od-sidebar-backdrop {
+  opacity: var(--od-sidebar-swipe-progress, 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #od-shell #od-sidebar,
+  #od-shell #od-sidebar-backdrop,
+  #od-shell #od-shell-content {
+    transition: none !important;
+  }
+}
+
 /* Syntax overlay. Highlight colour only — never font-weight/letter-spacing —
    so the replica stays the same width as the textarea and the caret lines up.
    Nesting depth recolors brackets and names; unmatched openers stay muted. */

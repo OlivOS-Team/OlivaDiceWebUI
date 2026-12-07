@@ -196,9 +196,31 @@ const LogoMark = ({ className = 'h-7 w-7' }: { className?: string }) => (
 const KPI_CELL_BORDERS = [
   '',
   'border-l border-border',
-  'border-t border-border xl:border-t-0 xl:border-l',
-  'border-t border-l border-border xl:border-t-0',
+  'border-t border-border lg:border-t-0 lg:border-l',
+  'border-t border-l border-border lg:border-t-0',
 ] as const;
+
+const SIDEBAR_MOBILE_QUERY = '(max-width: 1023.98px)';
+const SIDEBAR_SWIPE_OPEN_DISTANCE = 44;
+const SIDEBAR_SWIPE_CLOSE_DISTANCE = 36;
+const SIDEBAR_SWIPE_BLOCKED =
+  'input, select, textarea, [contenteditable], [draggable="true"], ' +
+  '[role="slider"], [role="option"], [role="listbox"], [role="menu"], iframe, canvas';
+
+type SidebarSwipeState = {
+  id: number;
+  x: number;
+  y: number;
+  open: boolean;
+  mobile: boolean;
+  width: number;
+  time: number;
+  lastTime: number;
+  distance: number;
+  peak: number;
+  forward: boolean;
+  progress: number | null;
+};
 
 type DashboardSummary = {
   settings: number;
@@ -214,8 +236,13 @@ function Dashboard({
   bot,
   accounts,
   navigate,
+  selectBot,
   notify,
-}: Shared & { accounts: Account[]; navigate: (view: View) => void }) {
+}: Shared & {
+  accounts: Account[];
+  navigate: (view: View) => void;
+  selectBot: (next: string) => Promise<boolean>;
+}) {
   const { t, translateAccountLabel } = useI18n();
   const [stats, setStats] = React.useState({
     settings: 0,
@@ -233,7 +260,8 @@ function Dashboard({
   const cmdCodeRef = React.useRef<HTMLElement>(null);
   const copyTimerRef = React.useRef<number | null>(null);
   const mountedRef = React.useRef(true);
-  const scope = bot === 'unity' ? accounts.find(item => item.hash !== 'unity')?.hash : bot;
+  const bots = React.useMemo(() => accounts.filter(item => item.hash !== 'unity'), [accounts]);
+  const scope = bot === 'unity' ? bots[0]?.hash : bot;
 
   React.useEffect(() => {
     mountedRef.current = true;
@@ -287,7 +315,7 @@ function Dashboard({
     };
   }, [scope, token, notify]);
 
-  const current = accounts.find(account => account.hash === scope);
+  const current = bots.find(account => account.hash === scope);
 
   const copyMasterCommand = async () => {
     if (!masterCommand) return;
@@ -314,15 +342,11 @@ function Dashboard({
     }
   };
 
-  const cards: { label: string; value: number; action: View }[] = [
-    {
-      label: t('dashboard.kpi.accounts'),
-      value: accounts.filter(item => item.hash !== 'unity').length,
-      action: 'accounts',
-    },
+  const accountMetrics: { label: string; value: number; action: View }[] = [
     { label: t('dashboard.kpi.settings'), value: stats.settings, action: 'settings' },
     { label: t('dashboard.kpi.replies'), value: stats.replies, action: 'replies' },
     { label: t('dashboard.kpi.helpDocs'), value: stats.docs, action: 'help' },
+    { label: t('dashboard.kpi.drawGroups'), value: stats.decks, action: 'decks' },
   ];
 
   const statusBadge = current ? (
@@ -357,6 +381,8 @@ function Dashboard({
 
   return (
     <>
+      <SectionTitle title={t('dashboard.title')} />
+
       {masterCommand && (
         <div className="mb-4 rounded-lg border border-primary/40 bg-card p-3 sm:p-4">
           <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
@@ -421,107 +447,146 @@ function Dashboard({
         </div>
       )}
 
-      <SectionTitle
-        title={t('dashboard.overview.title')}
-        description={
-          scope
-            ? t('dashboard.overview.viewing', {
-                account: current ? translateAccountLabel(current) : scope,
-              })
-            : t('dashboard.overview.noAccounts')
-        }
-      />
-
-      <div className="grid grid-cols-2 overflow-hidden rounded-lg border border-border bg-card xl:grid-cols-4">
-        {cards.map((item, index) => (
-          <button
-            key={item.action}
-            type="button"
-            onClick={() => navigate(item.action)}
-            className={cn(
-              'group min-w-0 p-4 text-left transition-colors hover:bg-accent/50 ' +
-                'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset ' +
-                'focus-visible:ring-ring sm:p-5',
-              KPI_CELL_BORDERS[index],
-            )}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="truncate text-xs text-muted-foreground">{item.label}</span>
-              <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/60 transition-colors group-hover:text-primary" />
-            </div>
-            <div className="mt-3 font-mono text-2xl font-semibold tabular-nums text-foreground sm:text-3xl">
-              {loading ? '—' : item.value}
-            </div>
-          </button>
-        ))}
-      </div>
-
-      <div className="mt-4 grid gap-3 lg:grid-cols-[1.5fr_1fr]">
-        <div className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-card">
-          <PanelBar
-            index="01"
-            title={t('dashboard.currentAccount.title')}
-            meta={statusBadge}
-          />
-          <div className="flex flex-1 flex-col justify-between p-4 sm:p-5">
-            {current ? (
-              <>
-                <div>
-                  <div className="break-words text-sm font-semibold text-foreground sm:text-base">
-                    {translateAccountLabel(current)}
-                  </div>
-                  <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 break-all font-mono text-xs text-muted-foreground">
-                    <span>{current.model || t('shell.account.defaultModel')}</span>
-                    <span className="opacity-75">{scope}</span>
-                  </div>
+      <div className="overflow-hidden rounded-lg border border-border bg-card">
+        <PanelBar
+          title={t('dashboard.currentAccount.title')}
+          meta={statusBadge}
+        />
+        <div className="p-4 sm:p-5">
+          {current ? (
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <div className="break-words text-sm font-semibold text-foreground sm:text-base">
+                  {translateAccountLabel(current)}
                 </div>
-                <div className="mt-4 flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => navigate('settings')}
-                  >
-                    {t('dashboard.shortcut.settings')}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => navigate('accounts')}
-                  >
-                    {t('dashboard.shortcut.masters')}
-                  </Button>
+                <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 break-all font-mono text-xs text-muted-foreground">
+                  <span>{current.model || t('shell.account.defaultModel')}</span>
+                  <span className="opacity-75">{scope}</span>
                 </div>
-              </>
-            ) : (
+              </div>
+              <div className="flex shrink-0 flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => navigate('settings')}
+                >
+                  {t('dashboard.shortcut.settings')}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => navigate('accounts')}
+                >
+                  {t('dashboard.shortcut.masters')}
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-muted-foreground">{t('dashboard.currentAccount.empty')}</p>
-            )}
-          </div>
-        </div>
-
-        <div className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-card">
-          <PanelBar
-            index="02"
-            title={t('dashboard.kpi.drawGroups')}
-          />
-          <div className="flex flex-1 flex-col justify-between p-4 sm:p-5">
-            <div className="font-mono text-2xl font-semibold tabular-nums text-foreground sm:text-3xl">
-              {loading ? '—' : stats.decks}
-            </div>
-            <div className="mt-4">
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                onClick={() => navigate('decks')}
+                onClick={() => navigate('accounts')}
               >
-                {t('dashboard.shortcut.decks')}
+                {t('dashboard.shortcut.accounts')}
                 <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
               </Button>
             </div>
-          </div>
+          )}
         </div>
+        <div className="grid grid-cols-2 border-t border-border lg:grid-cols-4">
+          {accountMetrics.map((item, index) => (
+            <button
+              key={item.action}
+              type="button"
+              onClick={() => navigate(item.action)}
+              className={cn(
+                'group min-w-0 p-4 text-left transition-colors hover:bg-accent/50 ' +
+                  'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset ' +
+                  'focus-visible:ring-ring sm:p-5',
+                KPI_CELL_BORDERS[index],
+              )}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate text-xs text-muted-foreground">{item.label}</span>
+                <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/60 transition-colors group-hover:text-primary" />
+              </div>
+              <div className="mt-2.5 font-mono text-2xl font-semibold tabular-nums text-foreground sm:text-3xl">
+                {loading ? '—' : item.value}
+              </div>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="mt-4 overflow-hidden rounded-lg border border-border bg-card">
+        <PanelBar
+          title={t('dashboard.kpi.accounts')}
+          meta={t('dashboard.accounts.count', { count: bots.length })}
+          action={
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 px-2.5 text-xs"
+              onClick={() => navigate('accounts')}
+            >
+              {t('dashboard.shortcut.accounts')}
+              <ArrowRight className="ml-1 h-3.5 w-3.5" />
+            </Button>
+          }
+        />
+        {bots.length ? (
+          <div className="grid gap-2 p-3 sm:grid-cols-2 sm:p-4 lg:grid-cols-3">
+            {bots.map(item => {
+              const active = item.hash === scope;
+              return (
+                <button
+                  key={item.hash}
+                  type="button"
+                  onClick={() => void selectBot(item.hash)}
+                  className={cn(
+                    'flex min-w-0 items-center gap-2.5 rounded-sm border px-3 py-2.5 text-left ' +
+                      'transition-colors focus-visible:outline-none focus-visible:ring-1 ' +
+                      'focus-visible:ring-ring',
+                    active
+                      ? 'border-primary/45 bg-accent/55 text-foreground'
+                      : 'border-border bg-background/40 text-foreground hover:bg-accent/25',
+                  )}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      'h-2 w-2 shrink-0 rounded-[1px]',
+                      active ? 'bg-primary' : 'bg-muted-foreground/40',
+                    )}
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">
+                      {translateAccountLabel(item)}
+                    </span>
+                    <span className="mt-0.5 block truncate font-mono text-[11px] text-muted-foreground">
+                      {item.model || t('shell.account.defaultModel')}
+                    </span>
+                  </span>
+                  {active && (
+                    <span className="shrink-0 rounded-sm border border-primary/40 bg-primary/10 px-1.5 py-0.5 font-mono text-[11px] font-medium leading-none text-primary">
+                      {t('dashboard.accounts.currentTag')}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="p-4 text-sm text-muted-foreground sm:p-5">
+            {t('dashboard.overview.noAccounts')}
+          </div>
+        )}
       </div>
     </>
   );
@@ -567,6 +632,14 @@ function OlivaDiceShell({
     ),
   );
   const [menuOpen, setMenuOpen] = React.useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = React.useState(
+    () => readPreference('sidebar-collapsed', ['false', 'true'], 'false') === 'true',
+  );
+  const [isNarrow, setIsNarrow] = React.useState(() =>
+    typeof window !== 'undefined'
+      ? Boolean(window.matchMedia?.(SIDEBAR_MOBILE_QUERY).matches)
+      : false,
+  );
   const [loading, setLoading] = React.useState(false);
   const dirty = React.useRef(false);
   const connectedOnce = React.useRef(false);
@@ -578,11 +651,90 @@ function OlivaDiceShell({
   const connectedRef = React.useRef(connected);
   const helpReturnBot = React.useRef('');
   const topNavRef = React.useRef<HTMLElement>(null);
+  const shellRef = React.useRef<HTMLDivElement>(null);
+  const sidebarRef = React.useRef<HTMLElement>(null);
+  const sidebarToggleRef = React.useRef<HTMLButtonElement>(null);
+  const sidebarCloseRef = React.useRef<HTMLButtonElement>(null);
+  const sidebarReturnFocusRef = React.useRef<HTMLElement | null>(null);
+  const sidebarSwipeRef = React.useRef<SidebarSwipeState | null>(null);
+  const suppressSwipeClickRef = React.useRef(false);
+  const menuOpenRef = React.useRef(menuOpen);
+  const sidebarCollapsedRef = React.useRef(sidebarCollapsed);
+  const isNarrowRef = React.useRef(isNarrow);
 
   viewRef.current = view;
   botRef.current = bot;
   accountsRef.current = accounts;
   connectedRef.current = connected;
+  menuOpenRef.current = menuOpen;
+  sidebarCollapsedRef.current = sidebarCollapsed;
+  isNarrowRef.current = isNarrow;
+
+  const clearSidebarSwipe = React.useCallback(() => {
+    const swipe = sidebarSwipeRef.current;
+    const shell = shellRef.current;
+    if (swipe && swipe.progress !== null && shell) {
+      shell.removeAttribute('data-sidebar-swiping');
+      shell.style.removeProperty('--od-sidebar-swipe-progress');
+      if (shell.hasPointerCapture?.(swipe.id)) {
+        try {
+          shell.releasePointerCapture(swipe.id);
+        } catch {
+          /* Capture may already be released by the browser. */
+        }
+      }
+    }
+    sidebarSwipeRef.current = null;
+  }, []);
+
+  const setDrawerOpen = React.useCallback(
+    (next: boolean, restoreFocus = true) => {
+      if (shellRef.current) {
+        shellRef.current.dataset.sidebarOpen = String(next);
+      }
+      clearSidebarSwipe();
+      const prev = menuOpenRef.current;
+      if (next && !prev && document.activeElement instanceof HTMLElement) {
+        sidebarReturnFocusRef.current = document.activeElement;
+      }
+      menuOpenRef.current = next;
+      setMenuOpen(next);
+      if (next && !prev && restoreFocus) {
+        window.requestAnimationFrame(() => {
+          sidebarCloseRef.current?.focus({ preventScroll: true });
+        });
+      } else if (!next && prev && restoreFocus) {
+        const previous = sidebarReturnFocusRef.current;
+        const fallback = sidebarToggleRef.current;
+        const target =
+          previous && previous.isConnected && previous !== document.body ? previous : fallback;
+        target?.focus({ preventScroll: true });
+      }
+      if (!next) sidebarReturnFocusRef.current = null;
+    },
+    [clearSidebarSwipe],
+  );
+
+  const setDesktopCollapsed = React.useCallback(
+    (next: boolean) => {
+      if (shellRef.current) {
+        shellRef.current.dataset.sidebarCollapsed = String(next);
+      }
+      clearSidebarSwipe();
+      sidebarCollapsedRef.current = next;
+      setSidebarCollapsed(next);
+      writePreference('sidebar-collapsed', String(next));
+    },
+    [clearSidebarSwipe],
+  );
+
+  const toggleSidebar = React.useCallback(() => {
+    if (isNarrowRef.current) {
+      setDrawerOpen(!menuOpenRef.current);
+    } else {
+      setDesktopCollapsed(!sidebarCollapsedRef.current);
+    }
+  }, [setDesktopCollapsed, setDrawerOpen]);
 
   const pageNotify = React.useMemo<Record<View, NotifyFunction>>(() => {
     const scope =
@@ -658,9 +810,9 @@ function OlivaDiceShell({
       }
       viewRef.current = next;
       setView(next);
-      setMenuOpen(false);
+      setDrawerOpen(false, false);
     },
-    [applyBot, leaveHelpOnlyMaster, setView],
+    [applyBot, leaveHelpOnlyMaster, setDrawerOpen, setView],
   );
 
   const connect = React.useCallback(
@@ -745,19 +897,187 @@ function OlivaDiceShell({
 
   React.useEffect(() => {
     writePreference('layout', navLayout);
-    setMenuOpen(false);
-  }, [navLayout]);
+    setDrawerOpen(false, false);
+  }, [navLayout, setDrawerOpen]);
+
+  React.useEffect(() => {
+    const query = window.matchMedia?.(SIDEBAR_MOBILE_QUERY);
+    if (!query) return;
+    const sync = () => {
+      clearSidebarSwipe();
+      isNarrowRef.current = query.matches;
+      setIsNarrow(query.matches);
+      if (!query.matches && menuOpenRef.current) {
+        setDrawerOpen(false, false);
+      }
+    };
+    sync();
+    query.addEventListener('change', sync);
+    return () => query.removeEventListener('change', sync);
+  }, [clearSidebarSwipe, setDrawerOpen]);
+
+  React.useEffect(() => {
+    const locked = connected && navLayout === 'side' && isNarrow && menuOpen;
+    document.body.classList.toggle('od-sidebar-open', locked);
+    return () => {
+      document.body.classList.remove('od-sidebar-open');
+    };
+  }, [connected, navLayout, isNarrow, menuOpen]);
 
   React.useEffect(() => {
     if (!menuOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !document.querySelector('[role="dialog"][aria-modal="true"]')) {
-        setMenuOpen(false);
+        setDrawerOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [menuOpen]);
+  }, [menuOpen, setDrawerOpen]);
+
+  React.useEffect(() => {
+    if (!connected || navLayout !== 'side') {
+      clearSidebarSwipe();
+      return;
+    }
+
+    const startSwipe = (event: PointerEvent) => {
+      suppressSwipeClickRef.current = false;
+      if (event.pointerType !== 'touch') return;
+      clearSidebarSwipe();
+      if (!event.isPrimary) return;
+      const shell = shellRef.current;
+      if (
+        !shell ||
+        document.querySelector(
+          '[role="dialog"][aria-modal="true"], [role="listbox"], [role="menu"]',
+        ) ||
+        (window.visualViewport?.scale ?? 1) > 1.02 ||
+        window.getSelection()?.isCollapsed === false
+      ) {
+        return;
+      }
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const mobile = isNarrowRef.current;
+      const open = mobile ? menuOpenRef.current : !sidebarCollapsedRef.current;
+      if (open) {
+        if (!target.closest('#od-sidebar, #od-sidebar-backdrop')) return;
+      } else {
+        if (!target.closest('#od-shell-content')) return;
+        const width = document.documentElement.clientWidth;
+        if (event.clientX < 16 || event.clientX > width - 16) return;
+      }
+      if (target.closest(SIDEBAR_SWIPE_BLOCKED)) return;
+      for (let node: Element | null = target; node && node !== shell; node = node.parentElement) {
+        if (
+          node.scrollWidth > node.clientWidth + 1 &&
+          /^(auto|scroll)$/.test(getComputedStyle(node).overflowX)
+        ) {
+          return;
+        }
+      }
+      sidebarSwipeRef.current = {
+        id: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        open,
+        mobile,
+        width: 0,
+        time: event.timeStamp,
+        lastTime: event.timeStamp,
+        distance: 0,
+        peak: 0,
+        forward: false,
+        progress: null,
+      };
+    };
+
+    const moveSwipe = (event: PointerEvent) => {
+      const swipe = sidebarSwipeRef.current;
+      if (swipe?.id !== event.pointerId) return;
+      const shell = shellRef.current;
+      if (!shell) return;
+      const dx = event.clientX - swipe.x;
+      const distance = (swipe.open ? -1 : 1) * dx;
+      if (swipe.progress === null) {
+        const dy = Math.abs(event.clientY - swipe.y);
+        if ((dy >= 10 && dy > Math.abs(dx) * 1.2) || distance <= -10) {
+          clearSidebarSwipe();
+          return;
+        }
+        if (distance < 8 || distance < dy * 1.15) return;
+        swipe.width = sidebarRef.current?.getBoundingClientRect().width || 240;
+        try {
+          shell.setPointerCapture(event.pointerId);
+        } catch {
+          /* Ignore if pointer capture is unavailable in the host frame. */
+        }
+        suppressSwipeClickRef.current = true;
+      }
+      if (distance !== swipe.distance) {
+        swipe.forward = distance > swipe.distance;
+        swipe.distance = distance;
+        swipe.lastTime = event.timeStamp;
+        swipe.peak = Math.max(swipe.peak, distance);
+      }
+      swipe.progress = Math.max(0, Math.min(1, Number(swipe.open) + dx / swipe.width));
+      shell.style.setProperty('--od-sidebar-swipe-progress', String(swipe.progress));
+      shell.setAttribute('data-sidebar-swiping', 'true');
+    };
+
+    const endSwipe = (event: PointerEvent) => {
+      const swipe = sidebarSwipeRef.current;
+      if (swipe?.id !== event.pointerId) return;
+      if (swipe.progress === null) {
+        clearSidebarSwipe();
+        return;
+      }
+      const distance = (swipe.open ? -1 : 1) * (event.clientX - swipe.x);
+      const threshold = swipe.open
+        ? Math.min(SIDEBAR_SWIPE_CLOSE_DISTANCE, Math.max(16, swipe.x * 0.55))
+        : SIDEBAR_SWIPE_OPEN_DISTANCE;
+      const flick =
+        distance >= 22 &&
+        swipe.forward &&
+        distance >= swipe.peak - 4 &&
+        event.timeStamp - swipe.lastTime <= 80 &&
+        distance >= (event.timeStamp - swipe.time) * 0.45;
+      const nextOpen = distance >= threshold || flick ? !swipe.open : swipe.open;
+      if (swipe.mobile) {
+        setDrawerOpen(nextOpen, false);
+      } else {
+        setDesktopCollapsed(!nextOpen);
+      }
+    };
+
+    const cancelSwipe = (event: PointerEvent) => {
+      if (sidebarSwipeRef.current?.id === event.pointerId) clearSidebarSwipe();
+    };
+
+    const suppressClick = (event: MouseEvent) => {
+      if (!suppressSwipeClickRef.current || !event.isTrusted || event.detail === 0) return;
+      suppressSwipeClickRef.current = false;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+
+    document.addEventListener('pointerdown', startSwipe, { passive: true });
+    document.addEventListener('pointermove', moveSwipe, { passive: true });
+    document.addEventListener('pointerup', endSwipe, { passive: true });
+    document.addEventListener('pointercancel', cancelSwipe, { passive: true });
+    document.addEventListener('click', suppressClick, true);
+    window.addEventListener('resize', clearSidebarSwipe);
+    return () => {
+      clearSidebarSwipe();
+      document.removeEventListener('pointerdown', startSwipe);
+      document.removeEventListener('pointermove', moveSwipe);
+      document.removeEventListener('pointerup', endSwipe);
+      document.removeEventListener('pointercancel', cancelSwipe);
+      document.removeEventListener('click', suppressClick, true);
+      window.removeEventListener('resize', clearSidebarSwipe);
+    };
+  }, [clearSidebarSwipe, connected, navLayout, setDesktopCollapsed, setDrawerOpen]);
 
   React.useEffect(() => {
     const onHash = () => {
@@ -857,6 +1177,7 @@ function OlivaDiceShell({
     if (standalone) removeSession('olivadice-token');
     connectedOnce.current = false;
     helpReturnBot.current = '';
+    setDrawerOpen(false, false);
     setLoading(false);
     setToken('');
     setConnected(false);
@@ -1089,7 +1410,10 @@ function OlivaDiceShell({
         : t('shell.scope.global');
 
   const page = (
-    <main className="mx-auto max-w-[1440px] px-3 py-4 sm:px-4 sm:py-5 md:px-6 md:py-6">
+    <main
+      id="od-shell-main"
+      className="mx-auto max-w-[1440px] px-3 py-4 sm:px-4 sm:py-5 md:px-6 md:py-6"
+    >
       <div className="mb-4 flex flex-col gap-2 rounded-lg border border-border bg-bar/50 px-3 py-1.5 text-xs sm:flex-row sm:items-center sm:justify-between">
         <div className="inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-muted-foreground">
           <span className="shrink-0">{t('shell.scope.label')}</span>
@@ -1116,6 +1440,7 @@ function OlivaDiceShell({
           bot={bot}
           accounts={accounts}
           navigate={navigate}
+          selectBot={selectBot}
           notify={pageNotify.dashboard}
         />
       )}
@@ -1208,25 +1533,37 @@ function OlivaDiceShell({
     </main>
   );
 
+  const sidebarExpanded = isNarrow ? menuOpen : !sidebarCollapsed;
+  const sidebarToggleLabel = isNarrow
+    ? menuOpen
+      ? t('shell.menu.close')
+      : t('shell.menu.open')
+    : sidebarCollapsed
+      ? t('shell.sidebar.expand')
+      : t('shell.sidebar.collapse');
+
   return (
-    <div className="min-h-screen bg-background text-foreground">
+    <div
+      id="od-shell"
+      ref={shellRef}
+      data-nav-layout={navLayout}
+      data-sidebar-open={String(navLayout === 'side' && menuOpen)}
+      data-sidebar-collapsed={String(navLayout === 'side' && sidebarCollapsed)}
+      className="min-h-screen bg-background text-foreground"
+    >
       {navLayout === 'side' ? (
         <>
-          {menuOpen && (
-            <button
-              type="button"
-              className="fixed inset-0 z-30 bg-black/55 lg:hidden"
-              aria-label={t('shell.menu.close')}
-              onClick={() => setMenuOpen(false)}
-            />
-          )}
+          <div
+            id="od-sidebar-backdrop"
+            aria-hidden="true"
+            className="fixed inset-0 z-30 bg-black/55"
+            onClick={() => setDrawerOpen(false)}
+          />
           <aside
-            className={cn(
-              'fixed inset-y-0 left-0 z-40 flex w-60 max-w-[85vw] flex-col border-r ' +
-                'border-border bg-card transition-transform lg:translate-x-0',
-              menuOpen ? 'translate-x-0' : '-translate-x-full',
-              !menuOpen && 'invisible lg:visible',
-            )}
+            id="od-sidebar"
+            ref={sidebarRef}
+            aria-hidden={!sidebarExpanded ? 'true' : undefined}
+            className="fixed inset-y-0 left-0 z-40 flex w-60 max-w-[85vw] flex-col border-r border-border bg-card"
           >
             <div className="flex h-12 items-center gap-2 border-b border-border px-3.5">
               <LogoMark className="h-7 w-7" />
@@ -1234,6 +1571,7 @@ function OlivaDiceShell({
                 {t('app.subtitle')}
               </span>
               <button
+                ref={sidebarCloseRef}
                 type="button"
                 className={
                   'ml-auto flex h-8 w-8 items-center justify-center rounded-sm ' +
@@ -1241,12 +1579,15 @@ function OlivaDiceShell({
                   'hover:text-foreground lg:hidden'
                 }
                 aria-label={t('shell.menu.close')}
-                onClick={() => setMenuOpen(false)}
+                onClick={() => setDrawerOpen(false)}
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <nav className="flex-1 space-y-5 overflow-y-auto px-2 py-4">
+            <nav
+              id="od-sidebar-nav"
+              className="flex-1 space-y-5 overflow-y-auto px-2 py-4"
+            >
               {nav.map(group => (
                 <div key={group.headingKey}>
                   <div className="mb-1.5 px-2 font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
@@ -1290,16 +1631,25 @@ function OlivaDiceShell({
               )}
             </div>
           </aside>
-          <div className="min-w-0 lg:pl-60">
-            <header className="sticky top-0 z-20 flex h-12 items-center justify-between gap-2 border-b border-border bg-card px-3 md:px-6">
+          <div
+            id="od-shell-content"
+            className="min-w-0"
+          >
+            <header
+              id="od-shell-header"
+              className="sticky top-0 z-20 flex h-12 items-center justify-between gap-2 border-b border-border bg-card px-3 md:px-6"
+            >
               <div className="flex min-w-0 items-center gap-2">
                 <Button
+                  ref={sidebarToggleRef}
                   type="button"
                   size="icon"
                   variant="ghost"
-                  aria-label={t('shell.menu.open')}
-                  className="h-8 w-8 shrink-0 rounded-sm lg:hidden"
-                  onClick={() => setMenuOpen(true)}
+                  title={sidebarToggleLabel}
+                  aria-label={sidebarToggleLabel}
+                  aria-expanded={sidebarExpanded}
+                  className="h-8 w-8 shrink-0 rounded-sm"
+                  onClick={toggleSidebar}
                 >
                   <Menu className="h-4 w-4" />
                 </Button>
