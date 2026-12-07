@@ -296,7 +296,7 @@ body.od-sidebar-open {
   }
 
   #od-shell[data-nav-layout='side']:not([data-sidebar-collapsed='true']) #od-shell-content {
-    padding-left: 15rem;
+    padding-left: 11.5rem;
   }
 
   #od-shell[data-nav-layout='side']:not([data-sidebar-collapsed='true']) #od-sidebar {

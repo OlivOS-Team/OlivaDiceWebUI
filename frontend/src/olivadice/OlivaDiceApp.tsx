@@ -1327,7 +1327,7 @@ function OlivaDiceShell({
           return;
         }
         if (distance < 8 || distance < dy * 1.15) return;
-        swipe.width = sidebarRef.current?.getBoundingClientRect().width || 240;
+        swipe.width = sidebarRef.current?.getBoundingClientRect().width || 184;
         try {
           shell.setPointerCapture(event.pointerId);
         } catch {
@@ -1889,7 +1889,7 @@ function OlivaDiceShell({
         id="od-sidebar"
         ref={sidebarRef}
         aria-hidden={!sidebarExpanded ? 'true' : undefined}
-        className="fixed inset-y-0 left-0 z-40 flex w-60 max-w-[85vw] flex-col border-r border-border bg-card"
+        className="fixed inset-y-0 left-0 z-40 flex w-[11.5rem] max-w-[85vw] flex-col border-r border-border bg-card"
       >
         <div className="flex h-12 items-center gap-2 border-b border-border px-3">
           <BrandMark
@@ -1950,7 +1950,7 @@ function OlivaDiceShell({
             </div>
           ))}
         </nav>
-        <div className="flex items-center gap-2 border-t border-border bg-bar px-3.5 py-2 font-mono text-xs text-muted-foreground">
+        <div className="flex items-center gap-1.5 border-t border-border bg-bar px-3 py-2 font-mono text-[11px] text-muted-foreground">
           <span
             aria-hidden="true"
             className="h-2 w-2 shrink-0 rounded-full"
@@ -2031,7 +2031,7 @@ function OlivaDiceShell({
             <div className="min-h-0 overflow-hidden">
               <nav
                 ref={topNavRef}
-                className="flex overflow-x-auto overflow-y-hidden scroll-smooth border-t border-border bg-bar/50 px-2 md:px-6"
+                className="flex items-stretch divide-x divide-border/80 overflow-x-auto overflow-y-hidden scroll-smooth border-t border-border bg-bar/50 px-2 md:px-6"
               >
                 {nav
                   .flatMap(group => group.items)
