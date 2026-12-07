@@ -2,18 +2,26 @@
 
 import copy
 import datetime
+import importlib
 import importlib.util
 import json
 import math
 import os
 import re
+import sys
 import threading
+import time
 from pathlib import Path
 
 from . import reply_fields
 
 LOCK = threading.RLock()
 _HELP_DIR_CACHE = {}
+ONLINE_STATUS_URL = 'https://api.oliva.icu/info/'
+ONLINE_STATUS_TTL = 2 * 60 * 60
+ONLINE_STATUS_ERROR_TTL = 5 * 60
+_ONLINE_STATUS_LOCK = threading.Lock()
+_ONLINE_STATUS_CACHE = {'value': None, 'expires': 0.0}
 REPLY_NOTES = json.loads(Path(__file__).with_name('reply_notes.json').read_text(encoding='utf-8'))
 SWITCH_NOTES = json.loads(Path(__file__).with_name('switch_notes.json').read_text(encoding='utf-8'))
 
@@ -134,6 +142,46 @@ def _content_hash(core, bot_hash):
     return redirected if isinstance(redirected, str) else bot_hash
 
 
+def online_status():
+    """Return the OlivaDice global online count with a 2-hour cache (non-fatal on error)."""
+    gui = sys.modules.get('OlivaDiceNativeGUI')
+    gui_count = getattr(getattr(gui, 'load', None), 'onlineAPICount', None)
+    if isinstance(gui_count, (int, str)):
+        text = str(gui_count).strip()
+        if text.isdigit():
+            return {'online': text}
+
+    now = time.monotonic()
+    with _ONLINE_STATUS_LOCK:
+        if now < _ONLINE_STATUS_CACHE['expires']:
+            return {'online': _ONLINE_STATUS_CACHE['value']}
+
+    value = None
+    try:
+        import requests
+        core = _core()
+        headers = {'User-Agent': getattr(getattr(core, 'data', None), 'bot_version_short_header', 'OlivaDiceWebUI')}
+        web_tool = getattr(core, 'webTool', None)
+        proxies = web_tool.get_system_proxy() if web_tool and hasattr(web_tool, 'get_system_proxy') else None
+        response = requests.get(ONLINE_STATUS_URL, headers=headers, proxies=proxies, timeout=5)
+        payload = response.json()
+        if isinstance(payload, dict) and payload.get('status') == 200 and payload.get('code') == 0:
+            day = payload.get('data', {}).get('online', {}).get('day')
+            if day is not None:
+                text = str(day).strip()
+                if text:
+                    value = text
+    except Exception:
+        value = None
+
+    with _ONLINE_STATUS_LOCK:
+        _ONLINE_STATUS_CACHE['value'] = value
+        _ONLINE_STATUS_CACHE['expires'] = time.monotonic() + (
+            ONLINE_STATUS_TTL if value is not None else ONLINE_STATUS_ERROR_TTL
+        )
+    return {'online': value}
+
+
 def accounts(proc):
     with LOCK:
         result = [{'hash': 'unity', 'label': '全局设置', 'platform': 'global', 'model': '', 'id': 'unity'}]
@@ -213,7 +261,11 @@ def dashboard_summary(proc, bot_hash):
         if not isinstance(backup_values, dict):
             backup_values = {}
         is_backup = backup_values.get('isBackup')
-        backup_enabled = backup_available and type(is_backup) is int and is_backup == 1
+        # OlivaDiceMaster uses inverted semantics: 0 = enabled, 1 = disabled (default 0).
+        backup_enabled = backup_available and (
+            (type(is_backup) is int and is_backup == 0)
+            or (is_backup is None and bool(backup_values))
+        )
         pass_day = backup_values.get('passDay')
         backup_pass_day = pass_day if type(pass_day) is int else None
         global_summary = {

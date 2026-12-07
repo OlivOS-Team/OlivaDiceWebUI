@@ -535,7 +535,7 @@ class WebUITest(unittest.TestCase):
                         'chanceAvailable': False,
                         'chanceRules': 0,
                         'backupAvailable': True,
-                        'backupEnabled': False,
+                        'backupEnabled': True,
                         'backupPassDay': 1,
                     },
                     'masterCommand': '.master test-key',
@@ -937,7 +937,7 @@ class WebUITest(unittest.TestCase):
             'chanceAvailable': False,
             'chanceRules': 0,
             'backupAvailable': True,
-            'backupEnabled': False,
+            'backupEnabled': True,
             'backupPassDay': 1,
         }
         self.assertEqual(summary, {
@@ -953,6 +953,13 @@ class WebUITest(unittest.TestCase):
             'global': expected_global,
             'masterCommand': '.master test-key',
         })
+        self.fake.console.dictBackupConfig['unity']['isBackup'] = 1
+        self.assertFalse(bridge.request(proc, {'method': 'GET', 'path': '/api/summary?bot=bot-1'})['global']['backupEnabled'])
+        self.fake.console.dictBackupConfig['unity']['isBackup'] = 0
+        gui_mod = types.ModuleType('OlivaDiceNativeGUI')
+        gui_mod.load = types.SimpleNamespace(onlineAPICount='2320')
+        with patch.dict(sys.modules, {'OlivaDiceNativeGUI': gui_mod}):
+            self.assertEqual(bridge.request(proc, {'method': 'GET', 'path': '/api/online-status'}), {'online': '2320'})
         unity_summary = bridge.request(proc, {'method': 'GET', 'path': '/api/summary?bot=unity'})
         self.assertEqual(unity_summary, {
             'settings': 0,

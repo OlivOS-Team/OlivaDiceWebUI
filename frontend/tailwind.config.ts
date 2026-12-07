@@ -68,9 +68,9 @@ const config: Config = {
         },
       },
       borderRadius: {
-        lg: '3px',
-        md: '2px',
-        sm: '2px',
+        lg: 'var(--radius)',
+        md: 'var(--radius)',
+        sm: 'calc(var(--radius) - 1px)',
       },
       fontFamily: {
         sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],

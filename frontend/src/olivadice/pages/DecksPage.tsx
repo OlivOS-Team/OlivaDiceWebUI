@@ -523,7 +523,7 @@ export function DecksPage({ token, bot, notify }: Props) {
               ariaLabel={t('decks.scope.aria')}
               value={scope}
               onChange={setScope}
-              className="w-44"
+              className="w-52"
               size="sm"
               options={[
                 { value: bot, label: t('shell.scope.account') },

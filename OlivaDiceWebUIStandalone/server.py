@@ -489,6 +489,8 @@ def handler_factory(proc, token):
                         'restartRequired': bool(net.get('restartRequired')),
                     }
                     self._send(200, summary)
+                elif path.path == '/api/online-status':
+                    self._send(200, service.online_status())
                 elif path.path == '/api/server-config':
                     self._send(200, network_state())
                 elif path.path == '/api/switches':

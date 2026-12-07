@@ -197,14 +197,7 @@ function BrandMark({ compact = false, onClick }: { compact?: boolean; onClick?: 
   const { t } = useI18n();
   const body = (
     <>
-      <span
-        className={cn(
-          'flex shrink-0 items-center justify-center rounded-sm border border-brand-500/30 bg-brand-500/10',
-          compact ? 'h-7 w-7 p-1' : 'h-8 w-8 p-1',
-        )}
-      >
-        <LogoMark className="h-full w-full" />
-      </span>
+      <LogoMark className={compact ? 'h-6 w-6 sm:h-7 sm:w-7' : 'h-7 w-7'} />
       <span className="flex min-w-0 items-center gap-1.5">
         <span
           className={cn(
@@ -214,7 +207,7 @@ function BrandMark({ compact = false, onClick }: { compact?: boolean; onClick?: 
         >
           {t('app.name')}
         </span>
-        <span className="shrink-0 rounded-[2px] border border-brand-500/35 bg-brand-500/10 px-1.5 py-[2px] font-mono text-[10px] font-semibold uppercase leading-none tracking-wider text-brand-500">
+        <span className="shrink-0 rounded-sm border border-brand-500/35 bg-brand-500/10 px-1.5 py-[2px] font-mono text-[10px] font-semibold uppercase leading-none tracking-wider text-brand-500">
           WebUI
         </span>
       </span>
@@ -227,15 +220,16 @@ function BrandMark({ compact = false, onClick }: { compact?: boolean; onClick?: 
         type="button"
         onClick={onClick}
         className={
-          'flex min-w-0 items-center gap-2 rounded-sm text-left transition-opacity ' +
-          'hover:opacity-85 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring'
+          'flex min-w-0 items-center gap-1.5 rounded-sm text-left transition-opacity ' +
+          'hover:opacity-85 focus-visible:outline-none focus-visible:ring-1 ' +
+          'focus-visible:ring-ring sm:gap-2'
         }
       >
         {body}
       </button>
     );
   }
-  return <div className="flex min-w-0 items-center gap-2">{body}</div>;
+  return <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">{body}</div>;
 }
 
 const SIDEBAR_MOBILE_QUERY = '(max-width: 1023.98px)';
@@ -304,39 +298,6 @@ const EMPTY_GLOBAL_SUMMARY: GlobalSummary = {
   backupEnabled: false,
   backupPassDay: null,
 };
-
-function SwitchStatusBadge({ enabled, loading }: { enabled: boolean; loading: boolean }) {
-  const { t } = useI18n();
-  return (
-    <span
-      className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-card px-2 py-0.5 text-[11px] font-medium"
-      style={
-        loading
-          ? undefined
-          : {
-              color: enabled ? 'hsl(var(--status-success))' : 'hsl(var(--muted-foreground))',
-            }
-      }
-    >
-      <span
-        aria-hidden="true"
-        className="h-1.5 w-1.5 shrink-0 rounded-[1px]"
-        style={{
-          backgroundColor: loading
-            ? 'hsl(var(--muted-foreground))'
-            : enabled
-              ? 'hsl(var(--status-success))'
-              : 'hsl(var(--muted-foreground))',
-        }}
-      />
-      {loading
-        ? t('common.loadingShort')
-        : enabled
-          ? t('dashboard.currentAccount.globalOn')
-          : t('dashboard.currentAccount.globalOff')}
-    </span>
-  );
-}
 
 type DashboardTile = {
   id: string;
@@ -421,6 +382,7 @@ function Dashboard({
   });
   const [globalStats, setGlobalStats] = React.useState<GlobalSummary>(EMPTY_GLOBAL_SUMMARY);
   const [serverStats, setServerStats] = React.useState<ServerSummary | null>(null);
+  const [onlineCount, setOnlineCount] = React.useState<string | null>(null);
   const [masterCommand, setMasterCommand] = React.useState<string | null>(null);
   const [copied, setCopied] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
@@ -453,6 +415,20 @@ function Dashboard({
       }
     };
   }, [masterCommand]);
+
+  React.useEffect(() => {
+    let active = true;
+    void api<{ online: string | null }>('/api/online-status', token)
+      .then(result => {
+        if (active) setOnlineCount(result.online ?? null);
+      })
+      .catch(() => {
+        if (active) setOnlineCount(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [token]);
 
   React.useEffect(() => {
     let active = true;
@@ -663,7 +639,21 @@ function Dashboard({
 
   return (
     <>
-      <SectionTitle title={t('dashboard.title')} />
+      <SectionTitle
+        title={t('dashboard.title')}
+        action={
+          onlineCount !== null ? (
+            <span className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-card px-2.5 py-1 font-mono text-xs tabular-nums text-muted-foreground">
+              <span
+                aria-hidden="true"
+                className="h-2 w-2 shrink-0 rounded-full"
+                style={{ backgroundColor: 'hsl(var(--status-success))' }}
+              />
+              {t('dashboard.onlineCount', { count: onlineCount })}
+            </span>
+          ) : undefined
+        }
+      />
 
       {masterCommand && (
         <div className="mb-4 rounded-lg border border-primary/40 bg-card p-3 sm:p-4">
@@ -730,15 +720,7 @@ function Dashboard({
       )}
 
       <div className="overflow-hidden rounded-lg border border-border bg-card">
-        <PanelBar
-          title={t('dashboard.global.title')}
-          meta={
-            <SwitchStatusBadge
-              enabled={globalStats.enabled}
-              loading={loading}
-            />
-          }
-        />
+        <PanelBar title={t('dashboard.global.title')} />
         <div
           className={cn(
             'grid grid-cols-2 gap-px bg-border',
@@ -755,17 +737,7 @@ function Dashboard({
       </div>
 
       <div className="mt-4 overflow-hidden rounded-lg border border-border bg-card">
-        <PanelBar
-          title={t('dashboard.currentAccount.title')}
-          meta={
-            current ? (
-              <SwitchStatusBadge
-                enabled={stats.enabled}
-                loading={loading}
-              />
-            ) : undefined
-          }
-        />
+        <PanelBar title={t('dashboard.currentAccount.title')} />
         <div className="p-4 sm:p-5">
           {current ? (
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -860,7 +832,7 @@ function Dashboard({
                   <span
                     aria-hidden="true"
                     className={cn(
-                      'h-2 w-2 shrink-0 rounded-[1px]',
+                      'h-2 w-2 shrink-0 rounded-full',
                       active ? 'bg-primary' : 'bg-muted-foreground/40',
                     )}
                   />
@@ -887,6 +859,15 @@ function Dashboard({
           </div>
         )}
       </div>
+
+      <figure className="mt-4 rounded-lg border border-border bg-card px-4 py-3.5 sm:px-5">
+        <blockquote className="text-sm leading-6 text-foreground">
+          {t('dashboard.quote.text')}
+        </blockquote>
+        <figcaption className="mt-1.5 text-right font-mono text-xs text-muted-foreground">
+          {t('dashboard.quote.source')}
+        </figcaption>
+      </figure>
     </>
   );
 }
@@ -1640,7 +1621,7 @@ function OlivaDiceShell({
       <Select
         ariaLabel={mobile ? t('shell.account.mobileSelectAria') : t('shell.account.selectAria')}
         size="sm"
-        className={mobile ? 'w-full' : 'w-44 md:w-56 xl:w-64'}
+        className={mobile ? 'w-full' : 'w-48 md:w-60 xl:w-64'}
         align={mobile ? 'left' : 'right'}
         value={bot}
         onChange={value => void selectBot(value)}
@@ -1925,7 +1906,7 @@ function OlivaDiceShell({
             <div className="flex items-center gap-2 border-t border-border bg-bar px-3.5 py-2 font-mono text-xs text-muted-foreground">
               <span
                 aria-hidden="true"
-                className="h-2 w-2 shrink-0 rounded-[1px]"
+                className="h-2 w-2 shrink-0 rounded-full"
                 style={{ backgroundColor: 'hsl(var(--status-success))' }}
               />
               <span className="truncate">{t('shell.status.connected')}</span>

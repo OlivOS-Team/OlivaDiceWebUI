@@ -81,6 +81,8 @@ def _get(proc, path, query):
             command = None
         summary['masterCommand'] = command
         return summary
+    if path == '/api/online-status':
+        return service.online_status()
     if path == '/api/switches':
         return {'switches': service.switches(proc, bot_hash)}
     if path == '/api/replies':
