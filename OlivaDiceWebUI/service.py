@@ -147,10 +147,87 @@ def accounts(proc):
         return result
 
 
+def _switch_summary(console, target_hash):
+    switch_values = (
+        getattr(console, 'dictConsoleSwitch', {}).get(target_hash, {})
+        if console is not None else {}
+    )
+    if not isinstance(switch_values, dict):
+        switch_values = {}
+    count = sum(1 for value in switch_values.values() if type(value) is int)
+    global_enable = switch_values.get('globalEnable')
+    enabled = type(global_enable) is int and global_enable == 1
+    return count, enabled
+
+
+def _censor_count(core, target_hash):
+    censor_mod = getattr(core, 'censorAPI', None)
+    if censor_mod is None or not hasattr(censor_mod, 'getConfigList'):
+        return False, 0
+    try:
+        items = censor_mod.getConfigList(target_hash)
+    except Exception:
+        return False, 0
+    return True, len(items) if isinstance(items, list) else 0
+
+
+def _chance_rule_count(proc, target_hash):
+    try:
+        loaded = 'ChanceCustom' in proc.get_plugin_list()
+    except Exception:
+        loaded = False
+    if not loaded:
+        return False, 0
+    try:
+        module = importlib.import_module('ChanceCustom')
+    except (ImportError, AttributeError):
+        return False, 0
+    custom = getattr(getattr(module, 'load', None), 'dictCustomData', None)
+    if not isinstance(custom, dict):
+        return False, 0
+    version = custom.get('dataVersion')
+    if isinstance(version, bool) or version != 2:
+        return False, 0
+    data = custom.get('data')
+    if not isinstance(data, dict):
+        return False, 0
+    rules = data.get(target_hash, {})
+    return True, len(rules) if isinstance(rules, dict) else 0
+
+
 def dashboard_summary(proc, bot_hash):
     """Return lightweight dashboard counters directly from memory."""
     _check_account(proc, bot_hash)
     with LOCK:
+        core = _core()
+        console = getattr(core, 'console', None)
+
+        global_settings, global_enabled = _switch_summary(console, 'unity')
+        global_censor_ok, global_censors = _censor_count(core, 'unity')
+        global_chance_ok, global_chance_rules = _chance_rule_count(proc, 'unity')
+        backup_available = _master_installed(proc)
+        backup_values = (
+            getattr(console, 'dictBackupConfig', {}).get('unity', {})
+            if console is not None else {}
+        )
+        if not isinstance(backup_values, dict):
+            backup_values = {}
+        is_backup = backup_values.get('isBackup')
+        backup_enabled = backup_available and type(is_backup) is int and is_backup == 1
+        pass_day = backup_values.get('passDay')
+        backup_pass_day = pass_day if type(pass_day) is int else None
+        global_summary = {
+            'settings': global_settings,
+            'enabled': global_enabled,
+            'censorAvailable': global_censor_ok,
+            'censors': global_censors,
+            'chanceAvailable': global_chance_ok,
+            'chanceRules': global_chance_rules,
+            'backupAvailable': backup_available,
+            'backupEnabled': backup_enabled,
+            'backupPassDay': backup_pass_day,
+        }
+
         if bot_hash == 'unity':
             return {
                 'settings': 0,
@@ -158,18 +235,16 @@ def dashboard_summary(proc, bot_hash):
                 'replies': 0,
                 'docs': 0,
                 'decks': 0,
+                'censorAvailable': global_censor_ok,
+                'censors': 0,
+                'chanceAvailable': global_chance_ok,
+                'chanceRules': 0,
+                'global': global_summary,
             }
-        core = _core()
-        console = getattr(core, 'console', None)
-        switch_values = (
-            getattr(console, 'dictConsoleSwitch', {}).get(bot_hash, {})
-            if console is not None else {}
-        )
-        if not isinstance(switch_values, dict):
-            switch_values = {}
-        settings_count = sum(1 for value in switch_values.values() if type(value) is int)
-        global_enable = switch_values.get('globalEnable')
-        enabled = type(global_enable) is int and global_enable == 1
+
+        settings_count, enabled = _switch_summary(console, bot_hash)
+        censor_ok, censors_count = _censor_count(core, bot_hash)
+        chance_ok, chance_rules = _chance_rule_count(proc, bot_hash)
 
         msg_custom = getattr(core, 'msgCustom', None)
         reply_values = (
@@ -201,6 +276,11 @@ def dashboard_summary(proc, bot_hash):
             'replies': replies_count,
             'docs': docs_count,
             'decks': decks_count,
+            'censorAvailable': censor_ok,
+            'censors': censors_count,
+            'chanceAvailable': chance_ok,
+            'chanceRules': chance_rules,
+            'global': global_summary,
         }
 
 

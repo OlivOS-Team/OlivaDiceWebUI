@@ -511,14 +511,36 @@ class WebUITest(unittest.TestCase):
             self.assertEqual(json.loads(body)['accounts'][1]['hash'], 'bot-1')
             status, body = request('/api/summary?bot=bot-1', {'Authorization': 'Bearer test-token'})
             self.assertEqual(status, 200)
-            self.assertEqual(json.loads(body), {
-                'settings': 2,
-                'enabled': True,
-                'replies': 1,
-                'docs': 1,
-                'decks': 2,
-                'masterCommand': '.master test-key',
-            })
+            summary_payload = json.loads(body)
+            self.assertEqual(summary_payload['server']['port'], httpd.server_port)
+            self.assertEqual(summary_payload['server']['bind'], standalone_server.BIND_HOST)
+            self.assertIsInstance(summary_payload['server']['restartRequired'], bool)
+            self.assertEqual(
+                {k: v for k, v in summary_payload.items() if k != 'server'},
+                {
+                    'settings': 2,
+                    'enabled': True,
+                    'replies': 1,
+                    'docs': 1,
+                    'decks': 2,
+                    'censorAvailable': False,
+                    'censors': 0,
+                    'chanceAvailable': False,
+                    'chanceRules': 0,
+                    'global': {
+                        'settings': 1,
+                        'enabled': True,
+                        'censorAvailable': False,
+                        'censors': 0,
+                        'chanceAvailable': False,
+                        'chanceRules': 0,
+                        'backupAvailable': True,
+                        'backupEnabled': False,
+                        'backupPassDay': 1,
+                    },
+                    'masterCommand': '.master test-key',
+                },
+            )
             status, body = request('/api/replies?bot=bot-1', {'Authorization': 'Bearer test-token'})
             self.assertEqual(status, 200)
             reply_payload = json.loads(body)
@@ -907,12 +929,28 @@ class WebUITest(unittest.TestCase):
         self.assertEqual(accounts['version'], bridge.plugin_version())
         self.assertEqual(accounts['accounts'][1]['hash'], 'bot-1')
         summary = bridge.request(proc, {'method': 'GET', 'path': '/api/summary?bot=bot-1'})
+        expected_global = {
+            'settings': len(service.switches(proc, 'unity')),
+            'enabled': True,
+            'censorAvailable': False,
+            'censors': 0,
+            'chanceAvailable': False,
+            'chanceRules': 0,
+            'backupAvailable': True,
+            'backupEnabled': False,
+            'backupPassDay': 1,
+        }
         self.assertEqual(summary, {
             'settings': len(service.switches(proc, 'bot-1')),
             'enabled': True,
             'replies': len(service.replies(proc, 'bot-1')),
             'docs': len(service.help_docs(proc, 'bot-1')),
             'decks': service.deck_group_count(proc, 'bot-1'),
+            'censorAvailable': False,
+            'censors': 0,
+            'chanceAvailable': False,
+            'chanceRules': 0,
+            'global': expected_global,
             'masterCommand': '.master test-key',
         })
         unity_summary = bridge.request(proc, {'method': 'GET', 'path': '/api/summary?bot=unity'})
@@ -922,6 +960,11 @@ class WebUITest(unittest.TestCase):
             'replies': 0,
             'docs': 0,
             'decks': 0,
+            'censorAvailable': False,
+            'censors': 0,
+            'chanceAvailable': False,
+            'chanceRules': 0,
+            'global': expected_global,
             'masterCommand': '.master test-key',
         })
         with patch.object(service, '_help_defaults', side_effect=AssertionError('should not scan help defaults')):

@@ -481,6 +481,13 @@ def handler_factory(proc, token):
                     except (AttributeError, TypeError):
                         command = None
                     summary['masterCommand'] = command
+                    net = network_state()
+                    active_net = net.get('active') or {}
+                    summary['server'] = {
+                        'bind': str(active_net.get('bind', BIND_HOST)),
+                        'port': int(active_net.get('port', PORT)),
+                        'restartRequired': bool(net.get('restartRequired')),
+                    }
                     self._send(200, summary)
                 elif path.path == '/api/server-config':
                     self._send(200, network_state())

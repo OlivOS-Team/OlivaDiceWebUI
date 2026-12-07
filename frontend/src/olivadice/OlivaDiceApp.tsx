@@ -193,12 +193,50 @@ const LogoMark = ({ className = 'h-7 w-7' }: { className?: string }) => (
   />
 );
 
-const KPI_CELL_BORDERS = [
-  '',
-  'border-l border-border',
-  'border-t border-border lg:border-t-0 lg:border-l',
-  'border-t border-l border-border lg:border-t-0',
-] as const;
+function BrandMark({ compact = false, onClick }: { compact?: boolean; onClick?: () => void }) {
+  const { t } = useI18n();
+  const body = (
+    <>
+      <span
+        className={cn(
+          'flex shrink-0 items-center justify-center rounded-sm border border-brand-500/30 bg-brand-500/10',
+          compact ? 'h-7 w-7 p-1' : 'h-8 w-8 p-1',
+        )}
+      >
+        <LogoMark className="h-full w-full" />
+      </span>
+      <span className="flex min-w-0 items-center gap-1.5">
+        <span
+          className={cn(
+            'truncate font-semibold tracking-tight text-brand-500',
+            compact ? 'text-[13px] sm:text-sm' : 'text-sm',
+          )}
+        >
+          {t('app.name')}
+        </span>
+        <span className="shrink-0 rounded-[2px] border border-brand-500/35 bg-brand-500/10 px-1.5 py-[2px] font-mono text-[10px] font-semibold uppercase leading-none tracking-wider text-brand-500">
+          WebUI
+        </span>
+      </span>
+    </>
+  );
+
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className={
+          'flex min-w-0 items-center gap-2 rounded-sm text-left transition-opacity ' +
+          'hover:opacity-85 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring'
+        }
+      >
+        {body}
+      </button>
+    );
+  }
+  return <div className="flex min-w-0 items-center gap-2">{body}</div>;
+}
 
 const SIDEBAR_MOBILE_QUERY = '(max-width: 1023.98px)';
 const SIDEBAR_SWIPE_OPEN_DISTANCE = 44;
@@ -222,14 +260,140 @@ type SidebarSwipeState = {
   progress: number | null;
 };
 
+type GlobalSummary = {
+  settings: number;
+  enabled: boolean;
+  censorAvailable: boolean;
+  censors: number;
+  chanceAvailable: boolean;
+  chanceRules: number;
+  backupAvailable: boolean;
+  backupEnabled: boolean;
+  backupPassDay: number | null;
+};
+
+type ServerSummary = {
+  bind: string;
+  port: number;
+  restartRequired: boolean;
+};
+
 type DashboardSummary = {
   settings: number;
   enabled: boolean;
   replies: number;
   docs: number;
   decks: number;
+  censorAvailable: boolean;
+  censors: number;
+  chanceAvailable: boolean;
+  chanceRules: number;
+  global: GlobalSummary;
+  server?: ServerSummary;
   masterCommand: string | null;
 };
+
+const EMPTY_GLOBAL_SUMMARY: GlobalSummary = {
+  settings: 0,
+  enabled: false,
+  censorAvailable: false,
+  censors: 0,
+  chanceAvailable: false,
+  chanceRules: 0,
+  backupAvailable: false,
+  backupEnabled: false,
+  backupPassDay: null,
+};
+
+function SwitchStatusBadge({ enabled, loading }: { enabled: boolean; loading: boolean }) {
+  const { t } = useI18n();
+  return (
+    <span
+      className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-card px-2 py-0.5 text-[11px] font-medium"
+      style={
+        loading
+          ? undefined
+          : {
+              color: enabled ? 'hsl(var(--status-success))' : 'hsl(var(--muted-foreground))',
+            }
+      }
+    >
+      <span
+        aria-hidden="true"
+        className="h-1.5 w-1.5 shrink-0 rounded-[1px]"
+        style={{
+          backgroundColor: loading
+            ? 'hsl(var(--muted-foreground))'
+            : enabled
+              ? 'hsl(var(--status-success))'
+              : 'hsl(var(--muted-foreground))',
+        }}
+      />
+      {loading
+        ? t('common.loadingShort')
+        : enabled
+          ? t('dashboard.currentAccount.globalOn')
+          : t('dashboard.currentAccount.globalOff')}
+    </span>
+  );
+}
+
+type DashboardTile = {
+  id: string;
+  label: string;
+  value: React.ReactNode;
+  sub?: React.ReactNode;
+  tone?: 'default' | 'muted' | 'success' | 'warning';
+  compactValue?: boolean;
+  icon: React.ComponentType<{ className?: string }>;
+  className?: string;
+  onClick: () => void;
+};
+
+function DashboardMetricTile({ tile }: { tile: DashboardTile }) {
+  const Icon = tile.icon;
+  const valueStyle =
+    tile.tone === 'success'
+      ? { color: 'hsl(var(--status-success))' }
+      : tile.tone === 'warning'
+        ? { color: 'hsl(var(--status-warning))' }
+        : undefined;
+  return (
+    <button
+      type="button"
+      onClick={tile.onClick}
+      className={cn(
+        'group flex min-w-0 flex-col justify-between bg-card p-3.5 text-left transition-colors ' +
+          'hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-1 ' +
+          'focus-visible:ring-inset focus-visible:ring-ring sm:p-4',
+        tile.className,
+      )}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+          <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground/80 transition-colors group-hover:text-primary" />
+          <span className="truncate">{tile.label}</span>
+        </span>
+        <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/60 transition-colors group-hover:text-primary" />
+      </div>
+      <div className="mt-2.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+        <span
+          style={valueStyle}
+          className={cn(
+            'min-w-0 break-all font-mono font-semibold tabular-nums',
+            tile.compactValue ? 'text-sm sm:text-base' : 'text-xl sm:text-2xl',
+            tile.tone === 'muted' ? 'text-muted-foreground' : 'text-foreground',
+          )}
+        >
+          {tile.value}
+        </span>
+        {tile.sub && (
+          <span className="truncate font-mono text-[11px] text-muted-foreground">{tile.sub}</span>
+        )}
+      </div>
+    </button>
+  );
+}
 
 function Dashboard({
   token,
@@ -240,7 +404,7 @@ function Dashboard({
   notify,
 }: Shared & {
   accounts: Account[];
-  navigate: (view: View) => void;
+  navigate: (view: View, targetBot?: string) => void;
   selectBot: (next: string) => Promise<boolean>;
 }) {
   const { t, translateAccountLabel } = useI18n();
@@ -249,8 +413,14 @@ function Dashboard({
     replies: 0,
     docs: 0,
     decks: 0,
+    censorAvailable: false,
+    censors: 0,
+    chanceAvailable: false,
+    chanceRules: 0,
     enabled: false,
   });
+  const [globalStats, setGlobalStats] = React.useState<GlobalSummary>(EMPTY_GLOBAL_SUMMARY);
+  const [serverStats, setServerStats] = React.useState<ServerSummary | null>(null);
   const [masterCommand, setMasterCommand] = React.useState<string | null>(null);
   const [copied, setCopied] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
@@ -287,7 +457,7 @@ function Dashboard({
   React.useEffect(() => {
     let active = true;
     const targetBot = scope || 'unity';
-    setLoading(Boolean(scope));
+    setLoading(true);
     void api<DashboardSummary>(`/api/summary${botQuery(targetBot)}`, token)
       .then(result => {
         if (!active) return;
@@ -297,13 +467,31 @@ function Dashboard({
           replies: result.replies,
           docs: result.docs,
           decks: result.decks,
+          censorAvailable: Boolean(result.censorAvailable),
+          censors: result.censors ?? 0,
+          chanceAvailable: Boolean(result.chanceAvailable),
+          chanceRules: result.chanceRules ?? 0,
         });
+        setGlobalStats(result.global || EMPTY_GLOBAL_SUMMARY);
+        setServerStats(result.server || null);
         setMasterCommand(result.masterCommand);
         setLoading(false);
       })
       .catch(cause => {
         if (!active) return;
-        setStats({ settings: 0, enabled: false, replies: 0, docs: 0, decks: 0 });
+        setStats({
+          settings: 0,
+          enabled: false,
+          replies: 0,
+          docs: 0,
+          decks: 0,
+          censorAvailable: false,
+          censors: 0,
+          chanceAvailable: false,
+          chanceRules: 0,
+        });
+        setGlobalStats(EMPTY_GLOBAL_SUMMARY);
+        setServerStats(null);
         setMasterCommand(null);
         notify((cause as Error).message || tRef.current('dashboard.partialStatsFailed'), {
           kind: 'error',
@@ -342,42 +530,136 @@ function Dashboard({
     }
   };
 
-  const accountMetrics: { label: string; value: number; action: View }[] = [
-    { label: t('dashboard.kpi.settings'), value: stats.settings, action: 'settings' },
-    { label: t('dashboard.kpi.replies'), value: stats.replies, action: 'replies' },
-    { label: t('dashboard.kpi.helpDocs'), value: stats.docs, action: 'help' },
-    { label: t('dashboard.kpi.drawGroups'), value: stats.decks, action: 'decks' },
+  const globalTiles: DashboardTile[] = [
+    {
+      id: 'global-settings',
+      label: t('dashboard.kpi.settings'),
+      value: loading ? '—' : globalStats.settings,
+      icon: Settings2,
+      onClick: () => navigate('settings', 'unity'),
+    },
+    {
+      id: 'global-chance',
+      label: t('dashboard.kpi.chanceCustom'),
+      value: loading
+        ? '—'
+        : globalStats.chanceAvailable
+          ? globalStats.chanceRules
+          : t('dashboard.status.unavailable'),
+      tone: !loading && !globalStats.chanceAvailable ? 'muted' : 'default',
+      compactValue: !loading && !globalStats.chanceAvailable,
+      icon: Blocks,
+      onClick: () => navigate('chance-custom', 'unity'),
+    },
+    {
+      id: 'global-censor',
+      label: t('dashboard.kpi.censor'),
+      value: loading
+        ? '—'
+        : globalStats.censorAvailable
+          ? globalStats.censors
+          : t('dashboard.status.unavailable'),
+      tone: !loading && !globalStats.censorAvailable ? 'muted' : 'default',
+      compactValue: !loading && !globalStats.censorAvailable,
+      icon: ShieldCheck,
+      onClick: () => navigate('censor', 'unity'),
+    },
+    {
+      id: 'global-backup',
+      label: t('dashboard.kpi.backup'),
+      value: loading
+        ? '—'
+        : !globalStats.backupAvailable
+          ? t('dashboard.status.unavailable')
+          : globalStats.backupEnabled
+            ? t('dashboard.status.enabled')
+            : t('dashboard.status.disabled'),
+      sub:
+        !loading && globalStats.backupEnabled && globalStats.backupPassDay
+          ? t('dashboard.backup.everyDays', { days: globalStats.backupPassDay })
+          : undefined,
+      tone: loading ? 'default' : globalStats.backupEnabled ? 'success' : 'muted',
+      compactValue: !loading,
+      icon: Archive,
+      onClick: () => navigate('backup'),
+    },
+    ...(standalone
+      ? [
+          {
+            id: 'global-server',
+            label: t('dashboard.kpi.server'),
+            value: loading ? '—' : serverStats ? `${serverStats.bind}:${serverStats.port}` : '—',
+            sub:
+              !loading && serverStats?.restartRequired
+                ? t('dashboard.server.restartRequired')
+                : undefined,
+            tone: (!loading && serverStats?.restartRequired ? 'warning' : 'default') as
+              'warning' | 'default',
+            compactValue: true,
+            icon: Globe2,
+            className: 'col-span-2 lg:col-span-1',
+            onClick: () => navigate('server'),
+          },
+        ]
+      : []),
   ];
 
-  const statusBadge = current ? (
-    <span
-      className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-card px-2 py-0.5 text-[11px] font-medium"
-      style={
-        loading
-          ? undefined
-          : {
-              color: stats.enabled ? 'hsl(var(--status-success))' : 'hsl(var(--muted-foreground))',
-            }
-      }
-    >
-      <span
-        aria-hidden="true"
-        className="h-1.5 w-1.5 shrink-0 rounded-[1px]"
-        style={{
-          backgroundColor: loading
-            ? 'hsl(var(--muted-foreground))'
-            : stats.enabled
-              ? 'hsl(var(--status-success))'
-              : 'hsl(var(--muted-foreground))',
-        }}
-      />
-      {loading
-        ? t('common.loadingShort')
-        : stats.enabled
-          ? t('dashboard.currentAccount.globalOn')
-          : t('dashboard.currentAccount.globalOff')}
-    </span>
-  ) : undefined;
+  const accountTiles: DashboardTile[] = [
+    {
+      id: 'account-settings',
+      label: t('dashboard.kpi.settings'),
+      value: loading ? '—' : stats.settings,
+      icon: Settings2,
+      onClick: () => navigate('settings', scope),
+    },
+    {
+      id: 'account-replies',
+      label: t('dashboard.kpi.replies'),
+      value: loading ? '—' : stats.replies,
+      icon: MessageSquareReply,
+      onClick: () => navigate('replies', scope),
+    },
+    {
+      id: 'account-chance',
+      label: t('dashboard.kpi.chanceCustom'),
+      value: loading
+        ? '—'
+        : stats.chanceAvailable
+          ? stats.chanceRules
+          : t('dashboard.status.unavailable'),
+      tone: !loading && !stats.chanceAvailable ? 'muted' : 'default',
+      compactValue: !loading && !stats.chanceAvailable,
+      icon: Blocks,
+      onClick: () => navigate('chance-custom', scope),
+    },
+    {
+      id: 'account-help',
+      label: t('dashboard.kpi.helpDocs'),
+      value: loading ? '—' : stats.docs,
+      icon: BookOpenText,
+      onClick: () => navigate('help', scope),
+    },
+    {
+      id: 'account-censor',
+      label: t('dashboard.kpi.censor'),
+      value: loading
+        ? '—'
+        : stats.censorAvailable
+          ? stats.censors
+          : t('dashboard.status.unavailable'),
+      tone: !loading && !stats.censorAvailable ? 'muted' : 'default',
+      compactValue: !loading && !stats.censorAvailable,
+      icon: ShieldCheck,
+      onClick: () => navigate('censor', scope),
+    },
+    {
+      id: 'account-decks',
+      label: t('dashboard.kpi.drawGroups'),
+      value: loading ? '—' : stats.decks,
+      icon: Files,
+      onClick: () => navigate('decks', scope),
+    },
+  ];
 
   return (
     <>
@@ -449,8 +731,40 @@ function Dashboard({
 
       <div className="overflow-hidden rounded-lg border border-border bg-card">
         <PanelBar
+          title={t('dashboard.global.title')}
+          meta={
+            <SwitchStatusBadge
+              enabled={globalStats.enabled}
+              loading={loading}
+            />
+          }
+        />
+        <div
+          className={cn(
+            'grid grid-cols-2 gap-px bg-border',
+            standalone ? 'lg:grid-cols-5' : 'lg:grid-cols-4',
+          )}
+        >
+          {globalTiles.map(tile => (
+            <DashboardMetricTile
+              key={tile.id}
+              tile={tile}
+            />
+          ))}
+        </div>
+      </div>
+
+      <div className="mt-4 overflow-hidden rounded-lg border border-border bg-card">
+        <PanelBar
           title={t('dashboard.currentAccount.title')}
-          meta={statusBadge}
+          meta={
+            current ? (
+              <SwitchStatusBadge
+                enabled={stats.enabled}
+                loading={loading}
+              />
+            ) : undefined
+          }
         />
         <div className="p-4 sm:p-5">
           {current ? (
@@ -469,7 +783,7 @@ function Dashboard({
                   type="button"
                   size="sm"
                   variant="outline"
-                  onClick={() => navigate('settings')}
+                  onClick={() => navigate('settings', scope)}
                 >
                   {t('dashboard.shortcut.settings')}
                 </Button>
@@ -477,7 +791,7 @@ function Dashboard({
                   type="button"
                   size="sm"
                   variant="outline"
-                  onClick={() => navigate('accounts')}
+                  onClick={() => navigate('accounts', scope)}
                 >
                   {t('dashboard.shortcut.masters')}
                 </Button>
@@ -498,27 +812,12 @@ function Dashboard({
             </div>
           )}
         </div>
-        <div className="grid grid-cols-2 border-t border-border lg:grid-cols-4">
-          {accountMetrics.map((item, index) => (
-            <button
-              key={item.action}
-              type="button"
-              onClick={() => navigate(item.action)}
-              className={cn(
-                'group min-w-0 p-4 text-left transition-colors hover:bg-accent/50 ' +
-                  'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset ' +
-                  'focus-visible:ring-ring sm:p-5',
-                KPI_CELL_BORDERS[index],
-              )}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="truncate text-xs text-muted-foreground">{item.label}</span>
-                <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/60 transition-colors group-hover:text-primary" />
-              </div>
-              <div className="mt-2.5 font-mono text-2xl font-semibold tabular-nums text-foreground sm:text-3xl">
-                {loading ? '—' : item.value}
-              </div>
-            </button>
+        <div className="grid grid-cols-2 gap-px border-t border-border bg-border sm:grid-cols-3 xl:grid-cols-6">
+          {accountTiles.map(tile => (
+            <DashboardMetricTile
+              key={tile.id}
+              tile={tile}
+            />
           ))}
         </div>
       </div>
@@ -800,10 +1099,14 @@ function OlivaDiceShell({
   }, []);
 
   const commitView = React.useCallback(
-    (next: View) => {
+    (next: View, targetBot?: string) => {
       const restored = leaveHelpOnlyMaster(viewRef.current, next);
-      const active = restored || botRef.current;
       const listed = accountsRef.current;
+      let active = restored || botRef.current;
+      if (targetBot && (targetBot === 'unity' || listed.some(item => item.hash === targetBot))) {
+        applyBot(targetBot);
+        active = targetBot;
+      }
       if (needsBot(next) && (active === 'unity' || !listed.some(item => item.hash === active))) {
         const first = listed.find(item => item.hash !== 'unity');
         if (first) applyBot(first.hash);
@@ -1146,7 +1449,7 @@ function OlivaDiceShell({
     return true;
   };
 
-  const navigate = async (next: View) => {
+  const navigate = async (next: View, targetBot?: string) => {
     const seq = ++navSeqRef.current;
     if (next !== viewRef.current && dirty.current) {
       const ok = await confirm(t('shell.unsaved.leave'), {
@@ -1156,7 +1459,7 @@ function OlivaDiceShell({
       if (seq !== navSeqRef.current || !ok) return;
       dirty.current = false;
     }
-    commitView(next);
+    commitView(next, targetBot);
     if (location.hash !== `#${next}`) location.hash = next;
   };
 
@@ -1212,7 +1515,7 @@ function OlivaDiceShell({
         <main className="mx-auto flex min-h-screen max-w-2xl flex-col justify-center px-3 py-8 sm:px-6">
           <div className="mx-auto w-full max-w-[480px] overflow-hidden rounded-lg border border-border bg-card">
             <PanelBar
-              title={<span className="font-bold text-brand-500">{t('app.subtitle')}</span>}
+              title={<BrandMark compact />}
               action={
                 <>
                   <LanguageMenu align="right" />
@@ -1565,11 +1868,11 @@ function OlivaDiceShell({
             aria-hidden={!sidebarExpanded ? 'true' : undefined}
             className="fixed inset-y-0 left-0 z-40 flex w-60 max-w-[85vw] flex-col border-r border-border bg-card"
           >
-            <div className="flex h-12 items-center gap-2 border-b border-border px-3.5">
-              <LogoMark className="h-7 w-7" />
-              <span className="truncate text-sm font-bold tracking-tight text-brand-500">
-                {t('app.subtitle')}
-              </span>
+            <div className="flex h-12 items-center gap-2 border-b border-border px-3">
+              <BrandMark
+                compact
+                onClick={() => void navigate('dashboard')}
+              />
               <button
                 ref={sidebarCloseRef}
                 type="button"
@@ -1653,11 +1956,21 @@ function OlivaDiceShell({
                 >
                   <Menu className="h-4 w-4" />
                 </Button>
-                <div className="flex min-w-0 items-center truncate text-xs text-muted-foreground sm:text-sm">
-                  <span className="hidden shrink-0 sm:inline">
-                    <span className="font-semibold text-brand-500">{t('app.subtitle')}</span>
-                    <span className="mx-1.5 font-mono text-muted-foreground/60">/</span>
-                  </span>
+                <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground sm:text-sm">
+                  {(isNarrow || sidebarCollapsed) && (
+                    <span className="hidden shrink-0 items-center gap-2 sm:inline-flex">
+                      <BrandMark
+                        compact
+                        onClick={() => void navigate('dashboard')}
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="font-mono text-muted-foreground/50"
+                      >
+                        /
+                      </span>
+                    </span>
+                  )}
                   <span className="truncate font-semibold text-foreground">{labels[view]}</span>
                 </div>
               </div>
@@ -1670,12 +1983,10 @@ function OlivaDiceShell({
         <>
           <header className="sticky top-0 z-20 border-b border-border bg-card">
             <div className="flex h-12 items-center justify-between gap-1.5 px-3 md:px-6">
-              <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
-                <LogoMark className="h-6 w-6 sm:h-7 sm:w-7" />
-                <span className="truncate text-[13px] font-bold tracking-tight text-brand-500 sm:text-sm">
-                  {t('app.subtitle')}
-                </span>
-              </div>
+              <BrandMark
+                compact
+                onClick={() => void navigate('dashboard')}
+              />
               {controls()}
             </div>
             <nav
