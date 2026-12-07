@@ -11,21 +11,29 @@ import {
   Upload,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { cn } from '@/lib/utils';
 import {
   api,
   botQuery,
   downloadFile,
   uploadFile,
-  type ChanceCustomState,
+  type ChanceDefault,
+  type ChancePackage,
   type ChanceRule,
 } from '../api';
 import { ChanceEditor } from '../chanceHighlight';
+import { useI18n } from '../i18n';
+import type { NotifyFunction } from '../notifications';
 import {
   Busy,
+  Checkbox,
+  DEFAULT_PAGE_SIZE,
   Empty,
+  InlineAlert,
+  PaginationBar,
+  PanelBar,
   SearchField,
   SectionTitle,
   Select,
@@ -36,11 +44,44 @@ import {
 type Props = {
   token: string;
   bot: string;
-  notify: (message: string, error?: boolean) => void;
+  notify: NotifyFunction;
   onDirtyChange: (dirty: boolean) => void;
 };
+
 type Tab = 'rules' | 'packages' | 'defaults';
-const PAGE_SIZE = 100;
+
+type ChanceRuleSummary = {
+  key: string;
+  matchType: ChanceRule['matchType'];
+  matchPlace: ChanceRule['matchPlace'];
+  priority: number;
+  preview: string;
+};
+
+type ChanceRuleKey = {
+  key: string;
+  matchType: ChanceRule['matchType'];
+};
+
+type ChanceListState = {
+  available: boolean;
+  writable?: boolean;
+  version: string;
+  dataVersion: number | null;
+  revision: string;
+  totalRules: number;
+  filteredRules: number;
+  page: number;
+  pageCount: number;
+  rules: ChanceRuleSummary[];
+  selectedRule: ChanceRule | null;
+  defaults: ChanceDefault[];
+  packages: ChancePackage[];
+  reason: string;
+};
+
+const PAGE_SIZE = DEFAULT_PAGE_SIZE;
+
 const emptyRule = (): ChanceRule => ({
   key: '',
   division: '1',
@@ -49,31 +90,42 @@ const emptyRule = (): ChanceRule => ({
   priority: 0,
   value: '',
 });
-const matchTypeLabels: Record<ChanceRule['matchType'], string> = {
-  full: '完全匹配',
-  contain: '模糊匹配',
-  perfix: '前缀匹配',
-  reg: '正则匹配',
-};
-const matchPlaceLabels: Record<ChanceRule['matchPlace'], string> = {
-  '1': '群聊触发',
-  '2': '私聊触发',
-  '3': '群聊和私聊',
-};
+
+function listPath(bot: string, query: string, page: number, selected: string, locate: boolean) {
+  const params = new URLSearchParams({
+    bot,
+    q: query,
+    page: String(page),
+    pageSize: String(PAGE_SIZE),
+  });
+  if (selected) params.set('selected', selected);
+  if (locate) params.set('locate', '1');
+  return `/api/chance-custom/list?${params.toString()}`;
+}
 
 export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
+  const { t, translateChanceDefaultLabel, translateText } = useI18n();
   const confirm = useConfirm();
-  const [state, setState] = React.useState<ChanceCustomState | null>(null);
+  const [state, setState] = React.useState<ChanceListState | null>(null);
+  const [loadError, setLoadError] = React.useState('');
   const [tab, setTab] = React.useState<Tab>('rules');
   const [loading, setLoading] = React.useState(true);
+  const [listLoading, setListLoading] = React.useState(false);
+  const [ruleLoading, setRuleLoading] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [query, setQuery] = React.useState('');
+  const [debouncedQuery, setDebouncedQuery] = React.useState('');
   const [page, setPage] = React.useState(1);
   const [selected, setSelected] = React.useState('');
+  const [activeRule, setActiveRule] = React.useState<ChanceRule | null>(null);
   const [creating, setCreating] = React.useState(false);
   const [draft, setDraft] = React.useState<ChanceRule>(emptyRule);
+  const [priorityDraft, setPriorityDraft] = React.useState('0');
   const [defaultDraft, setDefaultDraft] = React.useState<Record<string, string>>({});
   const [packageQuery, setPackageQuery] = React.useState('');
+  const [debouncedPackageQuery, setDebouncedPackageQuery] = React.useState('');
+  const [packageRules, setPackageRules] = React.useState<ChanceRuleKey[]>([]);
+  const [packageRulesLoading, setPackageRulesLoading] = React.useState(false);
   const [exportInfo, setExportInfo] = React.useState({
     name: '',
     author: '',
@@ -84,54 +136,298 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
   const fileRef = React.useRef<HTMLInputElement>(null);
   const listRef = React.useRef<HTMLDivElement>(null);
   const editorRef = React.useRef<HTMLDivElement>(null);
-  const scrollToEditorOnMobile = () => scrollIntoViewOnMobile(editorRef.current);
+  const loadSeqRef = React.useRef(0);
+  const ruleSeqRef = React.useRef(0);
+  const keysSeqRef = React.useRef(0);
+  const ruleCacheRef = React.useRef<Map<string, ChanceRule>>(new Map());
+  const mountedRef = React.useRef(true);
+  const botRef = React.useRef(bot);
+  const selectedRef = React.useRef(selected);
+  const creatingRef = React.useRef(creating);
+  const ruleDirtyRef = React.useRef(false);
+  const defaultsDirtyRef = React.useRef(false);
+  const satisfiedListKeyRef = React.useRef('');
+  botRef.current = bot;
+  selectedRef.current = selected;
+  creatingRef.current = creating;
 
-  const load = React.useCallback(async () => {
-    setLoading(true);
-    try {
-      const next = await api<ChanceCustomState>(`/api/chance-custom${botQuery(bot)}`, token);
-      setState(next);
-      setSelected(current =>
-        next.rules.some(item => item.key === current) ? current : next.rules[0]?.key || '',
-      );
-      setDefaultDraft(Object.fromEntries(next.defaults.map(item => [item.key, item.value])));
-      setExportKeys(current => current.filter(key => next.rules.some(item => item.key === key)));
-      return next;
-    } catch (cause) {
-      notify((cause as Error).message, true);
-    } finally {
-      setLoading(false);
-    }
-  }, [bot, token, notify]);
-
-  React.useEffect(() => {
+  const scopeKey = `${bot}:${token}`;
+  const [prevScope, setPrevScope] = React.useState(scopeKey);
+  if (prevScope !== scopeKey) {
+    setPrevScope(scopeKey);
+    setState(null);
+    setLoadError('');
+    setExportKeys([]);
+    setPackageRules([]);
     setSelected('');
+    setActiveRule(null);
     setCreating(false);
+    setDraft(emptyRule());
+    setPriorityDraft('0');
+    setDefaultDraft({});
     setPage(1);
     setQuery('');
-    void load();
-  }, [load]);
-  const active = state?.rules.find(item => item.key === selected);
+    setDebouncedQuery('');
+    setPackageQuery('');
+    setDebouncedPackageQuery('');
+    setRuleLoading(false);
+    setLoading(true);
+  }
+
   React.useEffect(() => {
-    if (!creating) setDraft(active ? { ...active } : emptyRule());
-  }, [
-    active?.key,
-    active?.division,
-    active?.matchType,
-    active?.matchPlace,
-    active?.priority,
-    active?.value,
-    creating,
-  ]);
-  // Compare whole objects instead of individual values: a value-based check such as
-  // "value !== '1'" misfires when a keyword or reply legitimately IS '1' (or '3'/'full'/0),
-  // which left the save button disabled for short rule keys like 「1」.
-  const ruleDirty = creating
-    ? JSON.stringify(draft) !== JSON.stringify(emptyRule())
-    : Boolean(active && JSON.stringify(active) !== JSON.stringify(draft));
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  React.useEffect(() => {
+    if (!query) {
+      setDebouncedQuery('');
+      return;
+    }
+    const timer = window.setTimeout(() => setDebouncedQuery(query), 150);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
+  React.useEffect(() => {
+    if (!packageQuery) {
+      setDebouncedPackageQuery('');
+      return;
+    }
+    const timer = window.setTimeout(() => setDebouncedPackageQuery(packageQuery), 150);
+    return () => window.clearTimeout(timer);
+  }, [packageQuery]);
+
+  const scrollToEditorOnMobile = () => scrollIntoViewOnMobile(editorRef.current);
+
+  const matchTypeLabels = React.useMemo<Record<ChanceRule['matchType'], string>>(
+    () => ({
+      full: t('chance.matchType.full'),
+      contain: t('chance.matchType.contain'),
+      perfix: t('chance.matchType.perfix'),
+      reg: t('chance.matchType.reg'),
+    }),
+    [t],
+  );
+
+  const matchPlaceLabels = React.useMemo<Record<ChanceRule['matchPlace'], string>>(
+    () => ({
+      '1': t('chance.matchPlace.1'),
+      '2': t('chance.matchPlace.2'),
+      '3': t('chance.matchPlace.3'),
+    }),
+    [t],
+  );
+
+  const baseRule = creating ? emptyRule() : activeRule;
+  const ruleDirty = Boolean(
+    baseRule &&
+    (draft.key !== baseRule.key ||
+      draft.division !== baseRule.division ||
+      draft.matchType !== baseRule.matchType ||
+      draft.matchPlace !== baseRule.matchPlace ||
+      draft.value !== baseRule.value ||
+      priorityDraft !== String(baseRule.priority)),
+  );
   const defaultsDirty = Boolean(
     state && state.defaults.some(item => (defaultDraft[item.key] ?? '') !== item.value),
   );
+  ruleDirtyRef.current = ruleDirty;
+  defaultsDirtyRef.current = defaultsDirty;
+
+  const loadList = React.useCallback(
+    async (options: {
+      query: string;
+      page: number;
+      preferredSelected?: string;
+      locateSelected?: boolean;
+      preserveEditor?: boolean;
+      preserveDefaults?: boolean;
+      initial?: boolean;
+    }): Promise<ChanceListState | null> => {
+      const seq = ++loadSeqRef.current;
+      const requestBot = bot;
+      const keepEditor = Boolean(options.preserveEditor);
+      if (options.initial) setLoading(true);
+      else setListLoading(true);
+      setLoadError('');
+      try {
+        const next = await api<ChanceListState>(
+          listPath(
+            requestBot,
+            options.query,
+            options.page,
+            keepEditor ? '' : (options.preferredSelected ?? ''),
+            Boolean(options.locateSelected),
+          ),
+          token,
+        );
+        if (seq !== loadSeqRef.current || !mountedRef.current || botRef.current !== requestBot) {
+          return null;
+        }
+        setState(next);
+        satisfiedListKeyRef.current = `${requestBot}:${token}:${options.query}:${next.page}`;
+        if (next.page !== options.page) {
+          setPage(next.page);
+        }
+        if (!options.preserveDefaults) {
+          setDefaultDraft(Object.fromEntries(next.defaults.map(item => [item.key, item.value])));
+        }
+        if (!keepEditor) {
+          ruleSeqRef.current += 1;
+          setRuleLoading(false);
+          if (next.selectedRule) {
+            ruleCacheRef.current.set(next.selectedRule.key, next.selectedRule);
+            setSelected(next.selectedRule.key);
+            setActiveRule(next.selectedRule);
+            setDraft({ ...next.selectedRule });
+            setPriorityDraft(String(next.selectedRule.priority));
+          } else {
+            setSelected('');
+            setActiveRule(null);
+            setDraft(emptyRule());
+            setPriorityDraft('0');
+          }
+        }
+        return next;
+      } catch (cause) {
+        if (seq !== loadSeqRef.current || !mountedRef.current || botRef.current !== requestBot) {
+          return null;
+        }
+        const message = (cause as Error).message || String(cause);
+        setLoadError(message);
+        notify(message, { kind: 'error' });
+        return null;
+      } finally {
+        if (seq === loadSeqRef.current && mountedRef.current && botRef.current === requestBot) {
+          setLoading(false);
+          setListLoading(false);
+        }
+      }
+    },
+    [bot, token, notify],
+  );
+
+  const loadRule = React.useCallback(
+    async (key: string) => {
+      const cached = ruleCacheRef.current.get(key);
+      if (cached) {
+        ruleSeqRef.current += 1;
+        setRuleLoading(false);
+        setActiveRule(cached);
+        setDraft({ ...cached });
+        setPriorityDraft(String(cached.priority));
+        return;
+      }
+      const seq = ++ruleSeqRef.current;
+      const requestBot = bot;
+      setRuleLoading(true);
+      setActiveRule(null);
+      setDraft(emptyRule());
+      setPriorityDraft('0');
+      try {
+        const params = new URLSearchParams({ bot: requestBot, key });
+        const result = await api<{ rule: ChanceRule }>(
+          `/api/chance-custom/rule?${params.toString()}`,
+          token,
+        );
+        if (seq !== ruleSeqRef.current || !mountedRef.current || botRef.current !== requestBot) {
+          return;
+        }
+        ruleCacheRef.current.set(result.rule.key, result.rule);
+        setActiveRule(result.rule);
+        setDraft({ ...result.rule });
+        setPriorityDraft(String(result.rule.priority));
+      } catch (cause) {
+        if (seq === ruleSeqRef.current && mountedRef.current && botRef.current === requestBot) {
+          notify((cause as Error).message, { kind: 'error' });
+        }
+      } finally {
+        if (seq === ruleSeqRef.current && mountedRef.current && botRef.current === requestBot) {
+          setRuleLoading(false);
+        }
+      }
+    },
+    [bot, token, notify],
+  );
+
+  const loadPackageRuleKeys = React.useCallback(
+    async (q: string) => {
+      const seq = ++keysSeqRef.current;
+      const requestBot = bot;
+      setPackageRulesLoading(true);
+      try {
+        const params = new URLSearchParams({ bot: requestBot, q });
+        const result = await api<{ rules: ChanceRuleKey[] }>(
+          `/api/chance-custom/rule-keys?${params.toString()}`,
+          token,
+        );
+        if (seq !== keysSeqRef.current || !mountedRef.current || botRef.current !== requestBot) {
+          return;
+        }
+        setPackageRules(result.rules);
+        if (!q) {
+          const valid = new Set(result.rules.map(item => item.key));
+          setExportKeys(current => current.filter(key => valid.has(key)));
+        }
+      } catch (cause) {
+        if (seq === keysSeqRef.current && mountedRef.current && botRef.current === requestBot) {
+          notify((cause as Error).message, { kind: 'error' });
+        }
+      } finally {
+        if (seq === keysSeqRef.current && mountedRef.current && botRef.current === requestBot) {
+          setPackageRulesLoading(false);
+        }
+      }
+    },
+    [bot, token, notify],
+  );
+
+  React.useEffect(() => {
+    ruleCacheRef.current.clear();
+    satisfiedListKeyRef.current = '';
+    loadSeqRef.current += 1;
+    ruleSeqRef.current += 1;
+    keysSeqRef.current += 1;
+    return () => {
+      loadSeqRef.current += 1;
+      ruleSeqRef.current += 1;
+      keysSeqRef.current += 1;
+    };
+  }, [scopeKey]);
+
+  const initialLoadedScopeRef = React.useRef('');
+  React.useEffect(() => {
+    const currentKey = `${scopeKey}:${debouncedQuery}:${page}`;
+    if (satisfiedListKeyRef.current === currentKey) return;
+    const isInitial = initialLoadedScopeRef.current !== scopeKey;
+    initialLoadedScopeRef.current = scopeKey;
+    const preserveEditor = !isInitial && (creatingRef.current || ruleDirtyRef.current);
+    const preserveDefaults = !isInitial && defaultsDirtyRef.current;
+    void loadList({
+      query: debouncedQuery,
+      page,
+      preferredSelected: isInitial ? '' : selectedRef.current,
+      preserveEditor,
+      preserveDefaults,
+      initial: isInitial,
+    });
+    if (listRef.current) listRef.current.scrollTop = 0;
+  }, [scopeKey, debouncedQuery, page, loadList]);
+
+  React.useEffect(() => {
+    if (tab !== 'packages' || !state?.available || !state?.writable) return;
+    void loadPackageRuleKeys(debouncedPackageQuery);
+  }, [
+    tab,
+    state?.available,
+    state?.writable,
+    state?.revision,
+    debouncedPackageQuery,
+    loadPackageRuleKeys,
+  ]);
+
   React.useEffect(() => {
     onDirtyChange(ruleDirty || defaultsDirty);
     return () => onDirtyChange(false);
@@ -139,29 +435,41 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
 
   const discardRule = async () =>
     !ruleDirty ||
-    confirm('当前回复规则尚未保存，确定放弃修改吗？', {
-      confirmLabel: '放弃修改',
+    confirm(t('chance.rules.discardConfirm'), {
+      confirmLabel: t('confirm.discard'),
       destructive: true,
     });
+
   const choose = async (key: string) => {
+    if (key === selected && !creating) {
+      scrollToEditorOnMobile();
+      return;
+    }
     if (!(await discardRule())) return;
     setCreating(false);
     setSelected(key);
     scrollToEditorOnMobile();
+    void loadRule(key);
   };
+
   const create = async () => {
     if (!(await discardRule())) return;
+    ruleSeqRef.current += 1;
+    setRuleLoading(false);
     setCreating(true);
     setSelected('');
+    setActiveRule(null);
     setDraft(emptyRule());
+    setPriorityDraft('0');
     scrollToEditorOnMobile();
   };
+
   const changeTab = async (next: Tab) => {
     if (next === tab) return;
     if (
       (ruleDirty || defaultsDirty) &&
-      !(await confirm('当前修改尚未保存，确定切换页面吗？', {
-        confirmLabel: '放弃修改',
+      !(await confirm(t('shell.unsaved.switchTab'), {
+        confirmLabel: t('confirm.discard'),
         destructive: true,
       }))
     )
@@ -170,149 +478,253 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
       setDefaultDraft(Object.fromEntries(state.defaults.map(item => [item.key, item.value])));
     if (ruleDirty) {
       setCreating(false);
-      setDraft(active ? { ...active } : emptyRule());
+      setDraft(activeRule ? { ...activeRule } : emptyRule());
+      setPriorityDraft(String(activeRule ? activeRule.priority : 0));
     }
     setTab(next);
     setQuery('');
+    setDebouncedQuery('');
   };
+
   const refresh = async () => {
+    const requestBot = bot;
     if (
       (ruleDirty || defaultsDirty) &&
-      !(await confirm('从 ChanceCustom 重新读取配置？未保存的修改会丢失。', {
-        confirmLabel: '重新读取',
+      !(await confirm(t('chance.reloadConfirm'), {
+        confirmLabel: t('chance.reload'),
         destructive: true,
       }))
     )
       return;
-    setCreating(false);
-    await load();
-    notify('已重新读取 ChanceCustom 配置');
+    if (!mountedRef.current || botRef.current !== requestBot) return;
+    ruleCacheRef.current.clear();
+    if (
+      await loadList({
+        query: debouncedQuery,
+        page,
+        preferredSelected: creating ? '' : selected,
+        preserveEditor: false,
+        preserveDefaults: false,
+        initial: false,
+      })
+    ) {
+      if (!mountedRef.current || botRef.current !== requestBot) return;
+      setCreating(false);
+      notify(t('chance.reloaded'), { kind: 'success' });
+    }
   };
-  const mutate = async (path: string, data: Record<string, unknown>, message: string) => {
-    if (!state) return;
+
+  const mutate = async (
+    path: string,
+    data: Record<string, unknown>,
+    message: string,
+    reloadOptions?: { preferredSelected?: string; locateSelected?: boolean; resetPage?: boolean },
+  ): Promise<boolean> => {
+    if (!state) return false;
+    const requestBot = bot;
     setBusy(true);
     try {
-      await api(path, token, { bot, revision: state.revision, ...data });
-      await load();
-      notify(message);
+      await api(path, token, { bot: requestBot, revision: state.revision, ...data });
+      notify(message, { kind: 'success' });
+      if (!mountedRef.current || botRef.current !== requestBot) return false;
+      ruleCacheRef.current.clear();
+      const targetPage = reloadOptions?.resetPage ? 1 : page;
+      if (reloadOptions?.resetPage) {
+        satisfiedListKeyRef.current = `${requestBot}:${token}:${debouncedQuery}:1`;
+        setPage(1);
+      }
+      await loadList({
+        query: debouncedQuery,
+        page: targetPage,
+        preferredSelected:
+          reloadOptions?.preferredSelected ?? (creatingRef.current ? '' : selectedRef.current),
+        locateSelected: Boolean(reloadOptions?.locateSelected),
+        preserveEditor: false,
+        preserveDefaults: false,
+        initial: false,
+      });
+      return mountedRef.current && botRef.current === requestBot;
     } catch (cause) {
-      notify((cause as Error).message, true);
+      notify((cause as Error).message, { kind: 'error' });
+      return false;
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
+
   const saveRule = async () => {
     if (!draft.key.trim()) {
-      notify('请输入关键词', true);
+      notify(t('chance.rules.error.emptyKey'), { kind: 'warning' });
       return;
     }
-    if (!Number.isInteger(draft.priority)) {
-      notify('优先级必须是整数', true);
+    const trimmedPriority = priorityDraft.trim();
+    if (!/^-?\d+$/.test(trimmedPriority)) {
+      notify(t('chance.rules.error.invalidPriority'), { kind: 'warning' });
+      return;
+    }
+    const priority = Number(trimmedPriority);
+    if (!Number.isSafeInteger(priority)) {
+      notify(t('chance.rules.error.invalidPriority'), { kind: 'warning' });
       return;
     }
     const key = draft.key.trim();
-    await mutate(
+    const ok = await mutate(
       '/api/chance-custom/rules',
-      { action: creating ? 'create' : 'update', originalKey: active?.key, rule: { ...draft, key } },
-      creating ? '回复规则已添加' : '回复规则已保存',
+      {
+        action: creating ? 'create' : 'update',
+        originalKey: activeRule?.key,
+        rule: { ...draft, key, priority },
+      },
+      creating ? t('chance.rules.added') : t('chance.rules.saved'),
+      { preferredSelected: key, locateSelected: true },
     );
-    setCreating(false);
-    setSelected(key);
+    if (ok) {
+      setCreating(false);
+      setSelected(key);
+    }
   };
+
   const deleteRule = async () => {
+    const requestBot = bot;
+    const targetKey = activeRule?.key;
     if (
-      !active ||
+      !targetKey ||
       !state ||
-      !(await confirm(`删除回复规则「${active.key}」？`, {
-        confirmLabel: '删除',
+      !(await confirm(t('chance.rules.deleteConfirm', { key: targetKey }), {
+        confirmLabel: t('action.delete'),
         destructive: true,
       }))
     )
       return;
-    await mutate(
+    if (!mountedRef.current || botRef.current !== requestBot) return;
+    const ok = await mutate(
       '/api/chance-custom/rules',
-      { action: 'delete', originalKey: active.key },
-      '回复规则已删除',
+      { action: 'delete', originalKey: targetKey },
+      t('chance.rules.deleted'),
+      { preferredSelected: '', resetPage: true },
     );
-    setCreating(false);
-    setPage(1);
+    if (ok) {
+      setCreating(false);
+    }
   };
+
   const saveDefaults = async () => {
-    await mutate('/api/chance-custom/defaults', { values: defaultDraft }, '默认回复已保存');
+    await mutate(
+      '/api/chance-custom/defaults',
+      { values: defaultDraft },
+      t('chance.defaults.saved'),
+    );
   };
+
   const uploadPackage = async (file?: File) => {
     if (!file || !state) return;
+    const requestBot = bot;
+    const requestRevision = state.revision;
     if (!file.name.toLowerCase().endsWith('.ccpk')) {
-      notify('请选择 .ccpk 回复包', true);
+      notify(t('chance.packages.invalidFile'), { kind: 'warning' });
+      if (fileRef.current) fileRef.current.value = '';
       return;
     }
     if (
       !(await confirm(
-        `将回复包「${file.name}」安装到${bot === 'unity' ? '全局' : '当前账号'}？包内同名规则会覆盖现有规则。`,
-        { confirmLabel: '安装' },
+        t('chance.packages.installConfirm', {
+          name: file.name,
+          scope: requestBot === 'unity' ? t('shell.scope.shortGlobal') : t('shell.scope.account'),
+        }),
+        { confirmLabel: t('action.install') },
       ))
-    )
+    ) {
+      if (fileRef.current) fileRef.current.value = '';
       return;
+    }
+    if (!mountedRef.current || botRef.current !== requestBot) {
+      if (fileRef.current) fileRef.current.value = '';
+      return;
+    }
     setBusy(true);
     try {
       const path = `/api/chance-custom/packages/upload?bot=${encodeURIComponent(
-        bot,
-      )}&revision=${encodeURIComponent(state.revision)}&name=${encodeURIComponent(file.name)}`;
+        requestBot,
+      )}&revision=${encodeURIComponent(requestRevision)}&name=${encodeURIComponent(file.name)}`;
       await uploadFile(path, token, file);
-      await load();
-      notify('CCPK 回复包已安装');
+      notify(t('chance.packages.installed'), { kind: 'success' });
+      if (!mountedRef.current || botRef.current !== requestBot) return;
+      ruleCacheRef.current.clear();
+      await loadList({
+        query: debouncedQuery,
+        page,
+        preferredSelected: selectedRef.current,
+        preserveEditor: false,
+        preserveDefaults: false,
+        initial: false,
+      });
     } catch (cause) {
-      notify((cause as Error).message, true);
+      notify((cause as Error).message, { kind: 'error' });
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
       if (fileRef.current) fileRef.current.value = '';
     }
   };
+
   const packageAction = async (name: string, action: 'uninstall' | 'unbind' | 'reinstall') => {
+    const requestBot = bot;
     const messages = {
-      uninstall: `卸载回复包「${name}」并删除仍与包内原值一致的规则？已修改的规则会保留。`,
-      unbind: `解绑回复包「${name}」？现有规则会全部保留。`,
-      reinstall: `重新安装回复包「${name}」中当前缺失的规则？现有同名规则不会覆盖。`,
+      uninstall: t('chance.packages.uninstallConfirm', { name }),
+      unbind: t('chance.packages.unbindConfirm', { name }),
+      reinstall: t('chance.packages.reinstallConfirm', { name }),
     };
     if (
       !(await confirm(messages[action], {
-        confirmLabel: action === 'reinstall' ? '重新安装' : action === 'unbind' ? '解绑' : '卸载',
+        confirmLabel:
+          action === 'reinstall'
+            ? t('action.reinstall')
+            : action === 'unbind'
+              ? t('action.unbind')
+              : t('action.uninstall'),
         destructive: action === 'uninstall',
       }))
     )
       return;
+    if (!mountedRef.current || botRef.current !== requestBot) return;
     await mutate(
       '/api/chance-custom/packages/manage',
       { action, name },
       action === 'reinstall'
-        ? '缺失规则已重新安装'
+        ? t('chance.packages.reinstalled')
         : action === 'unbind'
-          ? '回复包已解绑'
-          : '回复包已卸载',
+          ? t('chance.packages.unbound')
+          : t('chance.packages.uninstalled'),
     );
   };
+
   const exportPackage = async () => {
+    const requestBot = bot;
     if (!exportInfo.name.trim()) {
-      notify('请输入导出包名称', true);
+      notify(t('chance.packages.exportErrorName'), { kind: 'warning' });
       return;
     }
     if (!exportKeys.length) {
-      notify('请至少选择一条回复规则', true);
+      notify(t('chance.packages.exportErrorKeys'), { kind: 'warning' });
       return;
     }
     setBusy(true);
     try {
       const filename = `${exportInfo.name.trim().replace(/[\\/:*?"<>|]/g, '_')}.ccpk`;
-      await downloadFile(`/api/chance-custom/packages/export${botQuery(bot)}`, token, filename, {
-        bot,
-        info: { ...exportInfo, name: exportInfo.name.trim() },
-        keys: exportKeys,
-      });
-      notify(`已下载 ${exportKeys.length} 条规则`);
+      await downloadFile(
+        `/api/chance-custom/packages/export${botQuery(requestBot)}`,
+        token,
+        filename,
+        {
+          bot: requestBot,
+          info: { ...exportInfo, name: exportInfo.name.trim() },
+          keys: exportKeys,
+        },
+      );
+      notify(t('chance.packages.exported', { count: exportKeys.length }), { kind: 'success' });
     } catch (cause) {
-      notify((cause as Error).message, true);
+      notify((cause as Error).message, { kind: 'error' });
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
 
@@ -328,25 +740,55 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
         target="_blank"
         rel="noreferrer noopener"
       >
-        <BookOpen className="mr-2 h-4 w-4" />
-        程心使用教学
+        <BookOpen className="mr-1.5 h-3.5 w-3.5" />
+        {t('chance.tutorial')}
       </a>
     </Button>
   );
 
   if (loading && !state) return <Busy />;
+  if (!state && loadError)
+    return (
+      <>
+        <SectionTitle
+          title={t('chance.title')}
+          action={tutorialLink}
+        />
+        <InlineAlert
+          tone="error"
+          className="flex flex-wrap items-center justify-between gap-3"
+        >
+          <span className="min-w-0 flex-1 break-words">{translateText(loadError)}</span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              void loadList({
+                query: debouncedQuery,
+                page,
+                preferredSelected: '',
+                initial: true,
+              })
+            }
+            disabled={loading}
+          >
+            <RotateCcw className={cn('mr-1.5 h-3.5 w-3.5', loading && 'animate-spin')} />
+            {t('action.reload')}
+          </Button>
+        </InlineAlert>
+      </>
+    );
   if (!state?.available)
     return (
       <>
         <SectionTitle
-          eyebrow="CHANCE CUSTOM"
-          title="程心自定义"
-          description="远程管理 ChanceCustom 的回复规则、默认回复和 CCPK。"
+          title={t('chance.title')}
           action={tutorialLink}
         />
         <Empty
-          title="ChanceCustom 未加载"
-          detail={state?.reason || '请安装并启用 ChanceCustom，然后重启 OlivOS。'}
+          title={t('chance.unavailable.title')}
+          detail={state?.reason ? translateText(state.reason) : t('chance.unavailable.detail')}
         />
       </>
     );
@@ -354,34 +796,40 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
     return (
       <>
         <SectionTitle
-          eyebrow="CHANCE CUSTOM"
-          title="程心自定义"
-          description={`已检测到 ChanceCustom ${state.version || ''}`}
+          title={t('chance.title')}
+          meta={state.version ? `ChanceCustom ${state.version}` : undefined}
           action={tutorialLink}
         />
         <Empty
-          title="当前配置只能读取"
-          detail={state.reason}
+          title={t('chance.readOnly.title')}
+          detail={state.reason ? translateText(state.reason) : undefined}
         />
       </>
     );
 
-  const filtered = state.rules.filter(item =>
-    `${item.key} ${item.value} ${item.division}`.toLowerCase().includes(query.toLowerCase()),
-  );
-  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const pageCount = state.pageCount;
   const currentPage = Math.min(page, pageCount);
-  const pageItems = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
-  const goToPage = async (next: number) => {
-    if (!(await discardRule())) return;
+  const pageItems = state.rules;
+  const filteredTotal = state.filteredRules;
+
+  const goToPage = async (next: number): Promise<boolean> => {
+    if (next === currentPage || !(await discardRule())) return false;
     setCreating(false);
+    setSelected('');
+    satisfiedListKeyRef.current = `${scopeKey}:${debouncedQuery}:${next}`;
     setPage(next);
-    setSelected(filtered[(next - 1) * PAGE_SIZE]?.key || '');
     listRef.current?.scrollTo({ top: 0 });
+    void loadList({
+      query: debouncedQuery,
+      page: next,
+      preferredSelected: '',
+      preserveEditor: false,
+      preserveDefaults: defaultsDirty,
+      initial: false,
+    });
+    return true;
   };
-  const packageRuleMatches = state.rules.filter(item =>
-    `${item.key} ${item.value}`.toLowerCase().includes(packageQuery.toLowerCase()),
-  );
+
   const toggleExport = (key: string) =>
     setExportKeys(current =>
       current.includes(key) ? current.filter(item => item !== key) : [...current, key],
@@ -390,340 +838,80 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
   return (
     <>
       <SectionTitle
-        eyebrow="CHANCE CUSTOM"
-        title="程心自定义"
-        description={
-          `ChanceCustom ${state.version || '未知版本'} · 数据版本 ${state.dataVersion}` +
-          ` · 当前范围 ${bot === 'unity' ? '全局' : '账号'}`
-        }
+        title={t('chance.title')}
+        meta={t('chance.meta', {
+          version: state.version || t('chance.unknownVersion'),
+          dataVersion: state.dataVersion ?? '—',
+          scope: bot === 'unity' ? t('shell.scope.shortGlobal') : t('shell.scope.shortAccount'),
+        })}
         action={
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-1.5">
             {tutorialLink}
             <Button
+              type="button"
               size="sm"
               variant="outline"
               onClick={() => void refresh()}
-              disabled={busy}
+              disabled={busy || listLoading}
             >
-              <RotateCcw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-              重新读取
+              <RotateCcw
+                className={cn('mr-1.5 h-3.5 w-3.5', (loading || listLoading) && 'animate-spin')}
+              />
+              {t('chance.reload')}
             </Button>
           </div>
         }
       />
-      <div className="mb-5 flex flex-wrap gap-2 border-b pb-3">
-        {(
-          [
-            ['rules', `回复规则 ${state.rules.length}`],
-            ['packages', `回复包 ${state.packages.length}`],
-            ['defaults', '默认回复'],
-          ] as const
-        ).map(([id, label]) => (
-          <button
-            key={id}
-            onClick={() => void changeTab(id)}
-            className={`rounded-lg px-4 py-2 text-sm font-medium ${
-              tab === id ? 'bg-brand-50 text-brand-700' : 'text-muted-foreground hover:bg-muted'
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
 
-      {tab === 'rules' && (
-        <>
-          <div className="mb-4 flex justify-end">
+      <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between sm:rounded-t-lg sm:border-b sm:border-border sm:bg-bar/50">
+        <div
+          role="tablist"
+          className="flex min-w-0 overflow-x-auto overflow-y-hidden border-b border-border bg-bar/50 sm:border-b-0 sm:bg-transparent"
+        >
+          {(
+            [
+              ['rules', t('chance.tab.rules', { count: state.totalRules })],
+              ['packages', t('chance.tab.packages', { count: state.packages.length })],
+              ['defaults', t('chance.tab.defaults')],
+            ] as const
+          ).map(([id, label]) => {
+            const isActive = tab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => void changeTab(id)}
+                className={cn(
+                  'shrink-0 whitespace-nowrap border-b-2 px-4 py-2 text-xs tabular-nums ' +
+                    'transition-colors focus-visible:outline-none focus-visible:ring-1 ' +
+                    'focus-visible:ring-inset focus-visible:ring-ring sm:text-sm',
+                  isActive
+                    ? 'border-b-primary bg-card font-medium text-foreground'
+                    : 'border-b-transparent text-muted-foreground hover:bg-card/60 hover:text-foreground',
+                )}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+        {tab === 'rules' && (
+          <div className="shrink-0 sm:px-2 sm:py-1">
             <Button
+              type="button"
               size="sm"
               onClick={() => void create()}
               disabled={busy}
             >
-              <Plus className="mr-2 h-4 w-4" />
-              新增规则
+              <Plus className="mr-1.5 h-3.5 w-3.5" />
+              {t('chance.rules.create')}
             </Button>
           </div>
-          <div className="grid gap-4 lg:min-h-[620px] lg:grid-cols-[340px_minmax(0,1fr)]">
-            <Card className="flex min-h-0 min-w-0 flex-col overflow-hidden border-slate-200 shadow-sm">
-              <div className="space-y-3 border-b p-4">
-                <SearchField
-                  value={query}
-                  onChange={value => {
-                    setQuery(value);
-                    setPage(1);
-                  }}
-                  placeholder="搜索关键词、回复或分群"
-                />
-                <div className="text-xs text-muted-foreground">
-                  {filtered.length} / {state.rules.length} 条规则
-                </div>
-              </div>
-              <div
-                ref={listRef}
-                className="max-h-[300px] flex-1 overflow-y-auto p-2 sm:max-h-[380px] lg:max-h-[650px]"
-              >
-                {pageItems.length ? (
-                  pageItems.map(item => (
-                    <button
-                      key={item.key}
-                      onClick={() => void choose(item.key)}
-                      className={
-                        `mb-1 w-full rounded-lg px-3 py-3 text-left ` +
-                        `${
-                          selected === item.key && !creating
-                            ? 'bg-brand-50 text-brand-800 ring-1 ring-brand-200'
-                            : 'hover:bg-muted'
-                        }`
-                      }
-                    >
-                      <div className="flex items-center gap-2">
-                        <span className="min-w-0 flex-1 truncate text-sm font-medium">
-                          {item.key}
-                        </span>
-                        <span className="shrink-0 text-[10px] text-muted-foreground">
-                          P{item.priority}
-                        </span>
-                      </div>
-                      <p className="mt-1 truncate text-xs text-muted-foreground">
-                        {matchTypeLabels[item.matchType]}
-                        {' · '}
-                        {matchPlaceLabels[item.matchPlace]}
-                        {' · '}
-                        {item.value || '空回复'}
-                      </p>
-                    </button>
-                  ))
-                ) : (
-                  <Empty title="没有匹配的规则" />
-                )}
-              </div>
-              <div
-                className={
-                  'flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2 ' +
-                  'text-xs text-muted-foreground'
-                }
-              >
-                <span>
-                  {filtered.length
-                    ? `${(currentPage - 1) * PAGE_SIZE + 1}–${Math.min(
-                        currentPage * PAGE_SIZE,
-                        filtered.length,
-                      )}`
-                    : '0'}{' '}
-                  / {filtered.length}
-                </span>
-                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={currentPage <= 1}
-                    onClick={() => void goToPage(currentPage - 1)}
-                  >
-                    上一页
-                  </Button>
-                  <Select
-                    ariaLabel="程心规则页码"
-                    size="sm"
-                    className="w-20 sm:w-24"
-                    placement="top"
-                    value={String(currentPage)}
-                    onChange={value => void goToPage(Number(value))}
-                    options={Array.from({ length: pageCount }, (_, index) => ({
-                      value: String(index + 1),
-                      label: `${index + 1} / ${pageCount}`,
-                    }))}
-                  />
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={currentPage >= pageCount}
-                    onClick={() => void goToPage(currentPage + 1)}
-                  >
-                    下一页
-                  </Button>
-                </div>
-              </div>
-            </Card>
-            <Card
-              ref={editorRef}
-              className="min-w-0 scroll-mt-28 border-slate-200 shadow-sm"
-            >
-              <CardContent className="p-4 sm:p-5 md:p-7">
-                {creating || active ? (
-                  <>
-                    <div className="flex flex-wrap items-start justify-between gap-2 sm:gap-3">
-                      <div className="min-w-0 flex-1">
-                        <div className="text-xs font-semibold text-brand-600">
-                          {creating ? '新增回复规则' : '编辑回复规则'}
-                        </div>
-                        <h3 className="mt-1 break-all text-base font-semibold sm:text-lg">
-                          {creating ? '设置触发条件和回复' : active?.key}
-                        </h3>
-                      </div>
-                      <span
-                        className={
-                          'shrink-0 whitespace-nowrap rounded-full bg-muted px-3 py-1 text-xs ' +
-                          'text-muted-foreground'
-                        }
-                      >
-                        回复 {draft.value.length} 字
-                      </span>
-                    </div>
-                    <div className="mt-6 grid gap-4 md:grid-cols-2">
-                      <label className="min-w-0 text-sm font-medium">
-                        关键词
-                        <Input
-                          className="mt-2 font-mono"
-                          value={draft.key}
-                          maxLength={500}
-                          onChange={event =>
-                            setDraft(value => ({ ...value, key: event.target.value }))
-                          }
-                        />
-                      </label>
-                      <label className="min-w-0 text-sm font-medium">
-                        优先级
-                        <Input
-                          className="mt-2"
-                          type="number"
-                          value={draft.priority}
-                          onChange={event =>
-                            setDraft(value => ({ ...value, priority: Number(event.target.value) }))
-                          }
-                        />
-                      </label>
-                      <label className="min-w-0 text-sm font-medium">
-                        匹配方式
-                        <Select
-                          className="mt-2"
-                          value={draft.matchType}
-                          onChange={value =>
-                            setDraft(item => ({
-                              ...item,
-                              matchType: value as ChanceRule['matchType'],
-                            }))
-                          }
-                          options={Object.entries(matchTypeLabels).map(([value, label]) => ({
-                            value,
-                            label,
-                          }))}
-                        />
-                      </label>
-                      <label className="min-w-0 text-sm font-medium">
-                        触发场景
-                        <Select
-                          className="mt-2"
-                          value={draft.matchPlace}
-                          onChange={value =>
-                            setDraft(item => ({
-                              ...item,
-                              matchPlace: value as ChanceRule['matchPlace'],
-                            }))
-                          }
-                          options={Object.entries(matchPlaceLabels).map(([value, label]) => ({
-                            value,
-                            label,
-                          }))}
-                        />
-                      </label>
-                    </div>
-                    <label className="mt-4 block min-w-0 text-sm font-medium">
-                      分群 / 分人
-                      <Input
-                        className="mt-2 font-mono"
-                        value={draft.division}
-                        maxLength={4000}
-                        onChange={event =>
-                          setDraft(value => ({ ...value, division: event.target.value }))
-                        }
-                      />
-                      <span className="mt-1 block text-xs font-normal text-muted-foreground">
-                        填写 1 表示不限；多个群号或用户 ID 使用 * 分隔。
-                      </span>
-                    </label>
-                    <label className="mt-4 block min-w-0 text-sm font-medium">
-                      回复内容
-                      <ChanceEditor
-                        className="min-h-[220px] sm:min-h-[260px]"
-                        value={draft.value}
-                        maxLength={20000}
-                        onChange={next => setDraft(value => ({ ...value, value: next }))}
-                      />
-                    </label>
-                    <div className="mt-5 flex flex-wrap justify-between gap-2">
-                      <div>
-                        {!creating && active && (
-                          <Button
-                            variant="outline"
-                            className="text-rose-600"
-                            disabled={busy}
-                            onClick={() => void deleteRule()}
-                          >
-                            <Trash2 className="mr-2 h-4 w-4" />
-                            删除规则
-                          </Button>
-                        )}
-                      </div>
-                      <Button
-                        onClick={() => void saveRule()}
-                        disabled={busy || !ruleDirty}
-                      >
-                        <Save className="mr-2 h-4 w-4" />
-                        保存规则
-                      </Button>
-                    </div>
-                  </>
-                ) : (
-                  <Empty title="选择左侧规则或新增" />
-                )}
-              </CardContent>
-            </Card>
-          </div>
-        </>
-      )}
-
-      {tab === 'defaults' && (
-        <Card className="border-slate-200 shadow-sm">
-          <CardContent className="p-4 sm:p-5 md:p-7">
-            <div className="grid gap-5 lg:grid-cols-2">
-              {state.defaults.map(item => (
-                <label
-                  key={item.key}
-                  className="min-w-0 text-sm font-medium"
-                >
-                  {item.label}
-                  <ChanceEditor
-                    className="min-h-24"
-                    value={defaultDraft[item.key] ?? ''}
-                    maxLength={20000}
-                    onChange={next => setDefaultDraft(value => ({ ...value, [item.key]: next }))}
-                  />
-                  {bot !== 'unity' && (
-                    <span className="mt-1 block break-words text-xs font-normal text-muted-foreground">
-                      {item.inherited
-                        ? `当前为空，实际使用全局值：${item.effective || '空'}`
-                        : '当前账号已覆盖全局值'}
-                    </span>
-                  )}
-                </label>
-              ))}
-            </div>
-            <div className="mt-6 flex justify-end">
-              <Button
-                disabled={busy || !defaultsDirty}
-                onClick={() => void saveDefaults()}
-              >
-                <Save className="mr-2 h-4 w-4" />
-                保存默认回复
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {tab === 'packages' && (
-        <div className="space-y-5">
-          <div className="flex flex-wrap gap-2">
+        )}
+        {tab === 'packages' && (
+          <div className="shrink-0 sm:px-2 sm:py-1">
             <input
               ref={fileRef}
               type="file"
@@ -732,86 +920,384 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
               onChange={event => void uploadPackage(event.target.files?.[0])}
             />
             <Button
+              type="button"
               size="sm"
               onClick={() => fileRef.current?.click()}
               disabled={busy}
             >
-              <Upload className="mr-2 h-4 w-4" />
-              安装 CCPK
+              <Upload className="mr-1.5 h-3.5 w-3.5" />
+              {t('chance.packages.install')}
             </Button>
           </div>
-          {state.packages.length ? (
-            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-              {state.packages.map(item => (
-                <Card
-                  key={item.name}
-                  className="min-w-0 border-slate-200 shadow-sm"
-                >
-                  <CardContent className="p-4 sm:p-5">
-                    <div className="flex items-start gap-3">
-                      <Package className="mt-0.5 h-5 w-5 shrink-0 text-brand-600" />
-                      <div className="min-w-0 flex-1">
-                        <div className="break-all font-semibold">{item.name}</div>
-                        <div className="mt-1 text-xs text-muted-foreground">
-                          {item.author || '未知作者'} · {item.version || '无版本'} ·{' '}
-                          {item.ruleCount} 条规则
-                        </div>
+        )}
+      </div>
+
+      {tab === 'rules' && (
+        <div className="grid gap-3 lg:min-h-[620px] lg:grid-cols-[340px_minmax(0,1fr)]">
+          <div className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-card">
+            <div className="space-y-2 border-b border-border bg-bar/40 p-3">
+              <SearchField
+                value={query}
+                onChange={value => {
+                  setQuery(value);
+                  setPage(1);
+                }}
+                placeholder={t('chance.rules.searchPlaceholder')}
+              />
+              <div className="font-mono text-xs tabular-nums text-muted-foreground">
+                {t('chance.rules.count', { shown: filteredTotal, total: state.totalRules })}
+              </div>
+            </div>
+            <div
+              ref={listRef}
+              className={cn(
+                'max-h-[300px] flex-1 divide-y divide-border overflow-y-auto transition-opacity ' +
+                  'sm:max-h-[380px] lg:max-h-[650px]',
+                listLoading && 'opacity-60',
+              )}
+            >
+              {pageItems.length ? (
+                pageItems.map(item => {
+                  const isSelected = selected === item.key && !creating;
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => void choose(item.key)}
+                      className={cn(
+                        'block w-full px-3 py-2.5 text-left transition-colors ' +
+                          'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset ' +
+                          'focus-visible:ring-ring',
+                        isSelected ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/45',
+                      )}
+                    >
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={cn(
+                            'min-w-0 flex-1 truncate font-mono text-xs font-medium sm:text-sm',
+                            isSelected ? 'text-accent-foreground' : 'text-foreground',
+                          )}
+                        >
+                          {item.key}
+                        </span>
+                        <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
+                          P{item.priority}
+                        </span>
                       </div>
+                      <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+                        <span className="shrink-0 font-mono text-[11px]">
+                          {matchTypeLabels[item.matchType]} / {matchPlaceLabels[item.matchPlace]}
+                        </span>
+                        <span className="min-w-0 flex-1 truncate opacity-85">
+                          {item.preview || t('replies.emptyReply')}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })
+              ) : listLoading ? (
+                <Busy />
+              ) : (
+                <Empty
+                  className="border-0 bg-transparent"
+                  title={t('chance.rules.empty')}
+                />
+              )}
+            </div>
+            <PaginationBar
+              page={currentPage}
+              pageCount={pageCount}
+              total={filteredTotal}
+              pageSize={PAGE_SIZE}
+              disabled={listLoading}
+              ariaLabel={t('chance.rules.pageAria')}
+              onPageChange={goToPage}
+            />
+          </div>
+
+          <div
+            ref={editorRef}
+            className="flex min-w-0 scroll-mt-28 flex-col overflow-hidden rounded-lg border border-border bg-card"
+          >
+            {ruleLoading && !creating ? (
+              <Busy className="min-h-[320px] flex-1" />
+            ) : creating || activeRule ? (
+              <>
+                <PanelBar
+                  title={
+                    creating ? (
+                      t('chance.rules.creatingTitle')
+                    ) : (
+                      <span className="break-all font-mono">{activeRule?.key}</span>
+                    )
+                  }
+                  meta={creating ? t('chance.rules.creatingBadge') : t('chance.rules.editingBadge')}
+                  action={
+                    <span className="shrink-0 whitespace-nowrap font-mono text-xs tabular-nums text-muted-foreground">
+                      {t('chance.rules.replyLength', { count: draft.value.length })}
+                    </span>
+                  }
+                />
+                <div className="flex flex-1 flex-col p-3.5 sm:p-4 md:p-5">
+                  <div className="grid gap-3.5 md:grid-cols-2">
+                    <label className="min-w-0 text-xs font-semibold text-foreground sm:text-sm">
+                      {t('chance.rules.key')}
+                      <Input
+                        className="mt-1.5 font-mono"
+                        value={draft.key}
+                        maxLength={500}
+                        onChange={event =>
+                          setDraft(value => ({ ...value, key: event.target.value }))
+                        }
+                      />
+                    </label>
+                    <label className="min-w-0 text-xs font-semibold text-foreground sm:text-sm">
+                      {t('chance.rules.priority')}
+                      <Input
+                        className="mt-1.5 font-mono tabular-nums"
+                        type="text"
+                        value={priorityDraft}
+                        onChange={event => setPriorityDraft(event.target.value)}
+                      />
+                    </label>
+                    <div className="min-w-0">
+                      <div className="mb-1.5 text-xs font-semibold text-foreground sm:text-sm">
+                        {t('chance.rules.matchType')}
+                      </div>
+                      <Select
+                        ariaLabel={t('chance.rules.matchType')}
+                        value={draft.matchType}
+                        onChange={value =>
+                          setDraft(item => ({
+                            ...item,
+                            matchType: value as ChanceRule['matchType'],
+                          }))
+                        }
+                        options={Object.entries(matchTypeLabels).map(([value, label]) => ({
+                          value,
+                          label,
+                        }))}
+                      />
                     </div>
-                    <p className="mt-3 min-h-10 break-words text-sm text-muted-foreground">
-                      {item.description || '没有说明'}
-                    </p>
-                    <div className="mt-4 flex flex-wrap gap-2">
+                    <div className="min-w-0">
+                      <div className="mb-1.5 text-xs font-semibold text-foreground sm:text-sm">
+                        {t('chance.rules.matchPlace')}
+                      </div>
+                      <Select
+                        ariaLabel={t('chance.rules.matchPlace')}
+                        value={draft.matchPlace}
+                        onChange={value =>
+                          setDraft(item => ({
+                            ...item,
+                            matchPlace: value as ChanceRule['matchPlace'],
+                          }))
+                        }
+                        options={Object.entries(matchPlaceLabels).map(([value, label]) => ({
+                          value,
+                          label,
+                        }))}
+                      />
+                    </div>
+                  </div>
+                  <label className="mt-3.5 block min-w-0 text-xs font-semibold text-foreground sm:text-sm">
+                    {t('chance.rules.division')}
+                    <Input
+                      className="mt-1.5 font-mono"
+                      value={draft.division}
+                      maxLength={4000}
+                      onChange={event =>
+                        setDraft(value => ({ ...value, division: event.target.value }))
+                      }
+                    />
+                    <span className="mt-1 block text-xs font-normal text-muted-foreground">
+                      {t('chance.rules.divisionHint')}
+                    </span>
+                  </label>
+                  <div className="mt-3.5 min-w-0">
+                    <label
+                      htmlFor="chance-rule-content"
+                      className="block text-xs font-semibold text-foreground sm:text-sm"
+                    >
+                      {t('chance.rules.content')}
+                    </label>
+                    <ChanceEditor
+                      id="chance-rule-content"
+                      className="min-h-[220px] sm:min-h-[260px]"
+                      value={draft.value}
+                      maxLength={20000}
+                      onChange={next => setDraft(value => ({ ...value, value: next }))}
+                    />
+                  </div>
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3.5">
+                    <div>
+                      {!creating && activeRule && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="text-destructive hover:border-destructive/50 hover:bg-destructive/10 hover:text-destructive"
+                          disabled={busy}
+                          onClick={() => void deleteRule()}
+                        >
+                          <Trash2 className="mr-1.5 h-4 w-4" />
+                          {t('chance.rules.delete')}
+                        </Button>
+                      )}
+                    </div>
+                    <Button
+                      type="button"
+                      onClick={() => void saveRule()}
+                      disabled={busy || !ruleDirty}
+                    >
+                      <Save className="mr-1.5 h-4 w-4" />
+                      {t('chance.rules.save')}
+                    </Button>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <Empty
+                className="min-h-[320px] flex-1 border-0 bg-transparent"
+                title={t('chance.rules.selectEmpty')}
+              />
+            )}
+          </div>
+        </div>
+      )}
+
+      {tab === 'defaults' && (
+        <div className="overflow-hidden rounded-lg border border-border bg-card">
+          <PanelBar title={t('chance.tab.defaults')} />
+          <div className="p-3.5 sm:p-4 md:p-5">
+            <div className="grid gap-4 lg:grid-cols-2">
+              {state.defaults.map(item => (
+                <div
+                  key={item.key}
+                  className="min-w-0"
+                >
+                  <label
+                    htmlFor={`chance-default-${item.key}`}
+                    className="block text-xs font-semibold text-foreground sm:text-sm"
+                  >
+                    {translateChanceDefaultLabel(item.key, item.label)}
+                  </label>
+                  <ChanceEditor
+                    id={`chance-default-${item.key}`}
+                    className="min-h-24"
+                    value={defaultDraft[item.key] ?? ''}
+                    maxLength={20000}
+                    onChange={next => setDefaultDraft(value => ({ ...value, [item.key]: next }))}
+                  />
+                  {bot !== 'unity' && (
+                    <span className="mt-1 block break-words text-xs font-normal text-muted-foreground">
+                      {item.inherited
+                        ? t('chance.defaults.inherited', {
+                            value: item.effective || t('common.empty'),
+                          })
+                        : t('chance.defaults.overridden')}
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+            <div className="mt-5 flex justify-end border-t border-border pt-3.5">
+              <Button
+                type="button"
+                disabled={busy || !defaultsDirty}
+                onClick={() => void saveDefaults()}
+              >
+                <Save className="mr-1.5 h-4 w-4" />
+                {t('chance.defaults.save')}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'packages' && (
+        <div className="space-y-4">
+          {state.packages.length ? (
+            <div className="overflow-hidden rounded-lg border border-border bg-card">
+              <div className="divide-y divide-border">
+                {state.packages.map(item => (
+                  <div
+                    key={item.name}
+                    className="flex flex-col gap-3 px-4 py-3.5 transition-colors hover:bg-muted/35 lg:flex-row lg:items-center lg:justify-between"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                        <Package className="h-4 w-4 shrink-0 text-primary" />
+                        <span className="break-all text-sm font-semibold text-foreground">
+                          {item.name}
+                        </span>
+                        <span className="font-mono text-xs text-muted-foreground">
+                          {item.author || t('chance.packages.unknownAuthor')}
+                        </span>
+                        <span className="font-mono text-xs tabular-nums text-muted-foreground">
+                          {item.version || t('chance.packages.noVersion')}
+                        </span>
+                        <span className="font-mono text-xs tabular-nums text-muted-foreground">
+                          {t('chance.packages.ruleCount', { count: item.ruleCount })}
+                        </span>
+                      </div>
+                      <p className="mt-1.5 break-words text-xs leading-5 text-muted-foreground sm:text-sm">
+                        {item.description || t('chance.packages.noDescription')}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 flex-wrap gap-1.5">
                       <Button
+                        type="button"
                         size="sm"
                         variant="outline"
                         onClick={() => void packageAction(item.name, 'reinstall')}
                         disabled={busy}
                       >
                         <RotateCcw className="mr-1 h-3.5 w-3.5" />
-                        补回缺失规则
+                        {t('chance.packages.reinstall')}
                       </Button>
                       <Button
+                        type="button"
                         size="sm"
                         variant="outline"
                         onClick={() => void packageAction(item.name, 'unbind')}
                         disabled={busy}
                       >
                         <Link2Off className="mr-1 h-3.5 w-3.5" />
-                        解绑
+                        {t('action.unbind')}
                       </Button>
                       <Button
+                        type="button"
                         size="sm"
                         variant="outline"
-                        className="text-rose-600"
+                        className="text-destructive hover:border-destructive/50 hover:bg-destructive/10 hover:text-destructive"
                         onClick={() => void packageAction(item.name, 'uninstall')}
                         disabled={busy}
                       >
                         <Trash2 className="mr-1 h-3.5 w-3.5" />
-                        卸载
+                        {t('action.uninstall')}
                       </Button>
                     </div>
-                  </CardContent>
-                </Card>
-              ))}
+                  </div>
+                ))}
+              </div>
             </div>
           ) : (
             <Empty
-              title="当前范围没有已安装的回复包"
-              detail="可以上传数据版本 2 的 CCPK。"
+              title={t('chance.packages.emptyTitle')}
+              detail={t('chance.packages.emptyDetail')}
             />
           )}
-          <Card className="border-slate-200 shadow-sm">
-            <CardContent className="p-4 sm:p-5 md:p-7">
-              <h3 className="font-semibold">制作并导出 CCPK</h3>
-              <p className="mt-1 text-sm text-muted-foreground">
-                从当前范围选择规则，生成可由 ChanceCustom 导入的回复包。
-              </p>
-              <div className="mt-5 grid gap-4 md:grid-cols-3">
-                <label className="min-w-0 text-sm font-medium">
-                  包名称
+
+          <div className="overflow-hidden rounded-lg border border-border bg-card">
+            <PanelBar
+              title={t('chance.packages.exportTitle')}
+              meta={t('chance.packages.selectedCount', { count: exportKeys.length })}
+            />
+            <div className="p-3.5 sm:p-4 md:p-5">
+              <div className="grid gap-3.5 md:grid-cols-3">
+                <label className="min-w-0 text-xs font-semibold text-foreground sm:text-sm">
+                  {t('chance.packages.exportName')}
                   <Input
-                    className="mt-2"
+                    className="mt-1.5"
                     value={exportInfo.name}
                     maxLength={200}
                     onChange={event =>
@@ -819,10 +1305,10 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
                     }
                   />
                 </label>
-                <label className="min-w-0 text-sm font-medium">
-                  作者
+                <label className="min-w-0 text-xs font-semibold text-foreground sm:text-sm">
+                  {t('chance.packages.exportAuthor')}
                   <Input
-                    className="mt-2"
+                    className="mt-1.5"
                     value={exportInfo.author}
                     maxLength={200}
                     onChange={event =>
@@ -830,10 +1316,10 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
                     }
                   />
                 </label>
-                <label className="min-w-0 text-sm font-medium">
-                  版本
+                <label className="min-w-0 text-xs font-semibold text-foreground sm:text-sm">
+                  {t('chance.packages.exportVersion')}
                   <Input
-                    className="mt-2"
+                    className="mt-1.5 font-mono"
                     value={exportInfo.version}
                     maxLength={100}
                     onChange={event =>
@@ -842,10 +1328,10 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
                   />
                 </label>
               </div>
-              <label className="mt-4 block min-w-0 text-sm font-medium">
-                说明
+              <label className="mt-3.5 block min-w-0 text-xs font-semibold text-foreground sm:text-sm">
+                {t('chance.packages.exportDescription')}
                 <Textarea
-                  className="mt-2 min-h-20"
+                  className="mt-1.5 min-h-20"
                   value={exportInfo.info}
                   maxLength={10000}
                   onChange={event =>
@@ -853,75 +1339,88 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
                   }
                 />
               </label>
-              <div className="mt-5 flex flex-wrap items-center gap-2">
-                <div className="w-full min-w-0 flex-1 sm:w-auto sm:min-w-[240px]">
+              <div className="mt-4 flex flex-wrap items-center gap-2">
+                <div className="basis-full min-w-0 sm:basis-auto sm:flex-1 sm:min-w-[240px]">
                   <SearchField
                     value={packageQuery}
                     onChange={setPackageQuery}
-                    placeholder="筛选要打包的规则"
+                    placeholder={t('chance.packages.exportSearchPlaceholder')}
                   />
                 </div>
                 <Button
+                  type="button"
                   size="sm"
                   variant="outline"
+                  disabled={packageRulesLoading}
                   onClick={() =>
                     setExportKeys(current =>
-                      Array.from(
-                        new Set([...current, ...packageRuleMatches.map(item => item.key)]),
-                      ),
+                      Array.from(new Set([...current, ...packageRules.map(item => item.key)])),
                     )
                   }
                 >
-                  全选筛选结果
+                  {t('chance.packages.selectFiltered')}
                 </Button>
                 <Button
+                  type="button"
                   size="sm"
                   variant="outline"
                   onClick={() => setExportKeys([])}
                 >
-                  清空
+                  {t('action.clear')}
                 </Button>
               </div>
-              <div className="mt-3 max-h-64 overflow-y-auto rounded-lg border p-2">
-                {packageRuleMatches.length ? (
-                  packageRuleMatches.map(item => (
-                    <label
+              <div
+                className={cn(
+                  'mt-3 max-h-64 divide-y divide-border overflow-y-auto rounded-sm border ' +
+                    'border-border bg-background transition-opacity',
+                  packageRulesLoading && 'opacity-60',
+                )}
+              >
+                {packageRules.length ? (
+                  packageRules.map(item => (
+                    <div
                       key={item.key}
-                      className={
-                        'flex cursor-pointer items-center gap-3 rounded-md px-3 py-2 text-sm ' +
-                        'hover:bg-muted'
-                      }
+                      className="flex items-center justify-between gap-3 px-3 py-2 transition-colors hover:bg-accent/30"
                     >
-                      <input
-                        type="checkbox"
-                        className="shrink-0"
+                      <Checkbox
+                        className="min-w-0 flex-1 gap-2.5 text-sm"
                         checked={exportKeys.includes(item.key)}
                         onChange={() => toggleExport(item.key)}
+                        label={
+                          <span className="block truncate font-mono text-xs text-foreground sm:text-sm">
+                            {item.key}
+                          </span>
+                        }
                       />
-                      <span className="min-w-0 flex-1 truncate">{item.key}</span>
-                      <span className="shrink-0 text-xs text-muted-foreground">
+                      <span className="shrink-0 font-mono text-xs text-muted-foreground">
                         {matchTypeLabels[item.matchType]}
                       </span>
-                    </label>
+                    </div>
                   ))
+                ) : packageRulesLoading ? (
+                  <Busy className="min-h-32" />
                 ) : (
-                  <Empty title="没有匹配的规则" />
+                  <Empty
+                    className="border-0 bg-transparent"
+                    title={t('chance.rules.empty')}
+                  />
                 )}
               </div>
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-                <span className="text-sm text-muted-foreground">
-                  已选择 {exportKeys.length} 条规则
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3.5">
+                <span className="font-mono text-xs tabular-nums text-muted-foreground">
+                  {t('chance.packages.selectedCount', { count: exportKeys.length })}
                 </span>
                 <Button
+                  type="button"
                   disabled={busy || !exportKeys.length || !exportInfo.name.trim()}
                   onClick={() => void exportPackage()}
                 >
-                  <Download className="mr-2 h-4 w-4" />
-                  导出 CCPK
+                  <Download className="mr-1.5 h-4 w-4" />
+                  {t('chance.packages.exportAction')}
                 </Button>
               </div>
-            </CardContent>
-          </Card>
+            </div>
+          </div>
         </div>
       )}
     </>

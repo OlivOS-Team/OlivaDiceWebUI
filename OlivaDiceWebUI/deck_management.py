@@ -160,10 +160,10 @@ def market(proc, refresh=False):
     odyssey = _odyssey(proc)
     if odyssey is None:
         return {'available': False, 'decks': []}
-    import requests
     with service.LOCK:
         cached = odyssey.webTool.gExtiverseDeck
     if refresh or not isinstance(cached, dict) or not cached:
+        import requests
         url = odyssey.cnmodsData.strExtiverseDeckMain
         response = requests.get(url, timeout=15, proxies=service._core().webTool.get_system_proxy(),
                                 headers={'User-Agent': service._core().data.bot_version_short_header})
@@ -174,6 +174,30 @@ def market(proc, refresh=False):
         with service.LOCK:
             odyssey.webTool.gExtiverseDeck = cached
     return {'available': True, 'decks': _entry_catalog(cached)}
+
+
+def market_list(proc, refresh=False, query='', page=1, page_size=100):
+    catalog = market(proc, refresh=refresh)
+    if not catalog['available']:
+        return {'available': False, 'total': 0, 'filtered': 0, 'page': 1, 'pageCount': 1, 'decks': []}
+    all_decks = catalog['decks']
+    q = query.lower() if isinstance(query, str) else ''
+    if q:
+        matched = [
+            entry for entry in all_decks
+            if q in '{} {} {}'.format(entry['name'], entry['author'], entry['description']).lower()
+        ]
+    else:
+        matched = all_decks
+    page_decks, current_page, page_count, _ = service._paginate(matched, page, page_size)
+    return {
+        'available': True,
+        'total': len(all_decks),
+        'filtered': len(matched),
+        'page': current_page,
+        'pageCount': page_count,
+        'decks': page_decks,
+    }
 
 
 def _safe_url(url):

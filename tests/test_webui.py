@@ -509,6 +509,38 @@ class WebUITest(unittest.TestCase):
             status, body = request('/api/accounts', {'Authorization': 'Bearer test-token'})
             self.assertEqual(status, 200)
             self.assertEqual(json.loads(body)['accounts'][1]['hash'], 'bot-1')
+            status, body = request('/api/summary?bot=bot-1', {'Authorization': 'Bearer test-token'})
+            self.assertEqual(status, 200)
+            summary_payload = json.loads(body)
+            self.assertEqual(summary_payload['server']['port'], httpd.server_port)
+            self.assertEqual(summary_payload['server']['bind'], standalone_server.BIND_HOST)
+            self.assertIsInstance(summary_payload['server']['restartRequired'], bool)
+            self.assertEqual(
+                {k: v for k, v in summary_payload.items() if k != 'server'},
+                {
+                    'settings': 2,
+                    'enabled': True,
+                    'replies': 1,
+                    'docs': 1,
+                    'decks': 2,
+                    'censorAvailable': False,
+                    'censors': 0,
+                    'chanceAvailable': False,
+                    'chanceRules': 0,
+                    'global': {
+                        'settings': 1,
+                        'enabled': True,
+                        'censorAvailable': False,
+                        'censors': 0,
+                        'chanceAvailable': False,
+                        'chanceRules': 0,
+                        'backupAvailable': True,
+                        'backupEnabled': True,
+                        'backupPassDay': 1,
+                    },
+                    'masterCommand': '.master test-key',
+                },
+            )
             status, body = request('/api/replies?bot=bot-1', {'Authorization': 'Bearer test-token'})
             self.assertEqual(status, 200)
             reply_payload = json.loads(body)
@@ -896,6 +928,56 @@ class WebUITest(unittest.TestCase):
         accounts = bridge.request(proc, {'method': 'GET', 'path': '/api/accounts'})
         self.assertEqual(accounts['version'], bridge.plugin_version())
         self.assertEqual(accounts['accounts'][1]['hash'], 'bot-1')
+        summary = bridge.request(proc, {'method': 'GET', 'path': '/api/summary?bot=bot-1'})
+        expected_global = {
+            'settings': len(service.switches(proc, 'unity')),
+            'enabled': True,
+            'censorAvailable': False,
+            'censors': 0,
+            'chanceAvailable': False,
+            'chanceRules': 0,
+            'backupAvailable': True,
+            'backupEnabled': True,
+            'backupPassDay': 1,
+        }
+        self.assertEqual(summary, {
+            'settings': len(service.switches(proc, 'bot-1')),
+            'enabled': True,
+            'replies': len(service.replies(proc, 'bot-1')),
+            'docs': len(service.help_docs(proc, 'bot-1')),
+            'decks': service.deck_group_count(proc, 'bot-1'),
+            'censorAvailable': False,
+            'censors': 0,
+            'chanceAvailable': False,
+            'chanceRules': 0,
+            'global': expected_global,
+            'masterCommand': '.master test-key',
+        })
+        self.fake.console.dictBackupConfig['unity']['isBackup'] = 1
+        self.assertFalse(bridge.request(proc, {'method': 'GET', 'path': '/api/summary?bot=bot-1'})['global']['backupEnabled'])
+        self.fake.console.dictBackupConfig['unity']['isBackup'] = 0
+        gui_mod = types.ModuleType('OlivaDiceNativeGUI')
+        gui_mod.load = types.SimpleNamespace(onlineAPICount='2320')
+        with patch.dict(sys.modules, {'OlivaDiceNativeGUI': gui_mod}):
+            self.assertEqual(bridge.request(proc, {'method': 'GET', 'path': '/api/online-status'}), {'online': '2320'})
+        unity_summary = bridge.request(proc, {'method': 'GET', 'path': '/api/summary?bot=unity'})
+        self.assertEqual(unity_summary, {
+            'settings': 0,
+            'enabled': False,
+            'replies': 0,
+            'docs': 0,
+            'decks': 0,
+            'censorAvailable': False,
+            'censors': 0,
+            'chanceAvailable': False,
+            'chanceRules': 0,
+            'global': expected_global,
+            'masterCommand': '.master test-key',
+        })
+        with patch.object(service, '_help_defaults', side_effect=AssertionError('should not scan help defaults')):
+            self.assertEqual(service.dashboard_summary(proc, 'bot-1')['docs'], 1)
+        with self.assertRaises(service.InvalidInput):
+            bridge.request(proc, {'method': 'GET', 'path': '/api/summary?bot=unknown-bot'})
         replies = bridge.request(proc, {'method': 'GET', 'path': '/api/replies?bot=bot-1'})
         self.assertEqual(set(replies), {'replies', 'reply_tools'})
         self.assertEqual(replies['replies'], service.replies(proc, 'bot-1'))
@@ -908,6 +990,162 @@ class WebUITest(unittest.TestCase):
             bridge.request(proc, {'method': 'GET', 'path': 'https://evil.example/api/accounts'})
         with self.assertRaises(service.InvalidInput):
             bridge.request(proc, {'method': 'GET', 'path': '/api/server-config'})
+
+    def test_paginated_lightweight_list_and_item_routes(self):
+        proc = FakeProc()
+        # Help list + item + create duplicate protection + help_defaults dir cache
+        help_dir = Path(self.temp_dir.name) / 'unity' / 'extend' / 'helpdoc'
+        help_dir.mkdir(parents=True, exist_ok=True)
+        (help_dir / 'ext.json').write_text(
+            json.dumps({'helpdoc': {'扩展词': '默认扩展说明'}}, ensure_ascii=False),
+            encoding='utf-8',
+        )
+        self.fake.helpDocData.dictHelpDoc['bot-1'].update({
+            '扩展词': '默认扩展说明',
+            '自建词': '自建内容',
+        })
+        self.fake.helpDocData.dictHelpDocDefault['bot-1']['自建词'] = '自建内容'
+        listed = bridge.request(proc, {'method': 'GET', 'path': '/api/help/list?bot=bot-1&page=2&pageSize=2'})
+        self.assertEqual(listed['total'], 3)
+        self.assertEqual(listed['shown'], 3)
+        self.assertEqual(listed['page'], 2)
+        self.assertEqual(listed['pageCount'], 2)
+        self.assertTrue(listed['truncated'])
+        self.assertEqual(len(listed['items']), 1)
+        self.assertNotIn('value', listed['items'][0])
+        self.assertEqual(listed['selectedItem']['key'], listed['items'][0]['key'])
+        fetched = bridge.request(proc, {'method': 'GET', 'path': '/api/help/item?bot=bot-1&key=%E8%87%AA%E5%BB%BA%E8%AF%8D'})
+        self.assertEqual(fetched['doc']['value'], '自建内容')
+        with self.assertRaisesRegex(service.InvalidInput, '已存在'):
+            bridge.request(proc, {'method': 'POST', 'path': '/api/help',
+                                  'data': {'bot': 'bot-1', 'key': '自建词', 'value': '重复', 'create': True}})
+
+        # Replies list + item + locate without full registry snapshot
+        self.fake.msgCustom.dictStrCustomDict['bot-1'].update({'strA': '甲', 'strB': '乙', 'strC': '丙'})
+        with patch.object(service.reply_fields.REGISTRY, 'snapshot',
+                          side_effect=AssertionError('reply_list should not deep-copy full registry')):
+            rlist = bridge.request(
+                proc,
+                {'method': 'GET', 'path': '/api/replies/list?bot=bot-1&pageSize=2&selected=strC&locate=1'},
+            )
+            self.assertEqual(rlist['total'], 4)
+            self.assertEqual(rlist['page'], 2)
+            self.assertEqual(rlist['pageCount'], 2)
+            self.assertEqual(rlist['selectedItem']['key'], 'strC')
+            self.assertNotIn('field_metadata', rlist['items'][0])
+            ritem = bridge.request(proc, {'method': 'GET', 'path': '/api/replies/item?bot=bot-1&key=strHello'})
+            self.assertEqual(ritem['item']['value'], '你好')
+
+        # Censor list + file + compact mutation
+        censor_words = {'unity': [f'词{i:03d}' for i in range(15)], 'bot-1': []}
+        censor_files = [{'name': 'lib.txt', 'lines': [f'行{i}' for i in range(10)], 'count': 10}]
+        self.fake.censorAPI = types.SimpleNamespace(
+            getCensorSnapshot=lambda bot: {
+                'config': list(censor_words.get(bot, [])),
+                'fromFiles': ['行0'],
+                'files': censor_files,
+            },
+            getConfigList=lambda bot: list(censor_words.get(bot, [])),
+            setConfigList=lambda bot, items: censor_words.__setitem__(bot, list(items)),
+            rebuildCensorByHash=lambda bot: None,
+            normalizeCensorWord=lambda value: value.strip() if isinstance(value, str) and value.strip() else None,
+            normalizeCensorWordList=lambda values: [v.strip() for v in values if isinstance(v, str) and v.strip()],
+            summarizeCensorAdds=lambda current, raw: {
+                'total': len(raw), 'success': len(raw), 'failed': 0,
+                'accepted': list(raw), 'failures': [],
+            },
+        )
+        clist = bridge.request(proc, {'method': 'GET', 'path': '/api/censor/list?bot=unity&page=2&pageSize=5'})
+        self.assertEqual(clist['count'], 15)
+        self.assertEqual(clist['pageCount'], 3)
+        self.assertEqual(len(clist['words']), 5)
+        self.assertEqual(clist['fileSummaries'], [{'name': 'lib.txt', 'count': 10}])
+        cfile = bridge.request(proc, {'method': 'GET', 'path': '/api/censor/file?bot=unity&name=lib.txt&page=2&pageSize=3'})
+        self.assertEqual(cfile['lines'], ['行3', '行4', '行5'])
+        self.assertEqual(cfile['page'], 2)
+        self.assertEqual(cfile['pageCount'], 4)
+        self.assertTrue(cfile['truncated'])
+        added = bridge.request(proc, {'method': 'POST', 'path': '/api/censor',
+                                      'data': {'bot': 'unity', 'action': 'add', 'words': ['新词'],
+                                               'compact': True, 'page': 1, 'pageSize': 5}})
+        self.assertEqual(added['value']['count'], 16)
+        self.assertEqual(len(added['value']['words']), 5)
+        self.assertEqual(added['value']['report']['success'], 1)
+
+        # ChanceCustom list + rule + rule-keys
+        chance = types.ModuleType('ChanceCustom')
+        chance.main = types.SimpleNamespace(version='0.2.26')
+        chance.load = types.SimpleNamespace(
+            dictCustomData={
+                'dataVersion': 2,
+                'data': {'unity': {
+                    '规则甲': {'key': '规则甲', 'division': '1', 'matchType': 'full', 'matchPlace': '3', 'priority': 10, 'value': '甲内容'},
+                    '规则乙': {'key': '规则乙', 'division': '1', 'matchType': 'contain', 'matchPlace': '1', 'priority': 5, 'value': '乙内容'},
+                    '规则丙': {'key': '规则丙', 'division': '1', 'matchType': 'reg', 'matchPlace': '2', 'priority': 1, 'value': '丙内容'},
+                }},
+                'defaultVar': {'unity': {}},
+                'ccpkList': {'unity': {}},
+            },
+            saveCustomData=lambda: None,
+        )
+        previous_chance = sys.modules.get('ChanceCustom')
+        sys.modules['ChanceCustom'] = chance
+        try:
+            cc_proc = FakeProc()
+            cc_proc.get_plugin_list = lambda: ['OlivaDiceCore', 'ChanceCustom']
+            cc_list = bridge.request(
+                cc_proc,
+                {'method': 'GET', 'path': '/api/chance-custom/list?bot=unity&pageSize=2&selected=%E8%A7%84%E5%88%99%E4%B8%99&locate=1'},
+            )
+            self.assertEqual(cc_list['totalRules'], 3)
+            self.assertEqual(cc_list['page'], 2)
+            self.assertEqual(cc_list['selectedRule']['value'], '丙内容')
+            self.assertNotIn('value', cc_list['rules'][0])
+            cc_rule = bridge.request(
+                cc_proc,
+                {'method': 'GET', 'path': '/api/chance-custom/rule?bot=unity&key=%E8%A7%84%E5%88%99%E7%94%B2'},
+            )
+            self.assertEqual(cc_rule['rule']['value'], '甲内容')
+            cc_keys = bridge.request(
+                cc_proc,
+                {'method': 'GET', 'path': '/api/chance-custom/rule-keys?bot=unity&q=%E4%B9%99'},
+            )
+            self.assertEqual(cc_keys['rules'], [{'key': '规则乙', 'matchType': 'contain'}])
+        finally:
+            if previous_chance is None:
+                sys.modules.pop('ChanceCustom', None)
+            else:
+                sys.modules['ChanceCustom'] = previous_chance
+
+        # Deck market paginated list
+        odyssey = types.ModuleType('OlivaDiceOdyssey')
+        odyssey.webTool = types.SimpleNamespace(gExtiverseDeck={
+            'classic': [
+                {'name': f'牌堆{i:02d}', 'author': 'A', 'version': '1.0', 'desc': f'说明{i}'}
+                for i in range(5)
+            ],
+        })
+        odyssey.cnmodsData = types.SimpleNamespace(strExtiverseDeckMain='https://example.test/decks.json')
+        previous_odyssey = sys.modules.get('OlivaDiceOdyssey')
+        sys.modules['OlivaDiceOdyssey'] = odyssey
+        try:
+            od_proc = FakeProc()
+            od_proc.get_plugin_list = lambda: ['OlivaDiceCore', 'OlivaDiceOdyssey']
+            with patch.dict(sys.modules, {'requests': None}):
+                mlist = bridge.request(
+                    od_proc,
+                    {'method': 'GET', 'path': '/api/deck-market/list?page=2&pageSize=2'},
+                )
+            self.assertTrue(mlist['available'])
+            self.assertEqual(mlist['total'], 5)
+            self.assertEqual(mlist['page'], 2)
+            self.assertEqual(mlist['pageCount'], 3)
+            self.assertEqual([item['name'] for item in mlist['decks']], ['牌堆02', '牌堆03'])
+        finally:
+            if previous_odyssey is None:
+                sys.modules.pop('OlivaDiceOdyssey', None)
+            else:
+                sys.modules['OlivaDiceOdyssey'] = previous_odyssey
 
     def test_chunked_request_and_deck_upload(self):
         context = {'session': 'session-1'}
@@ -939,6 +1177,9 @@ class WebUITest(unittest.TestCase):
         page = Path(__file__).parents[1] / 'OlivaDiceWebUI/webui/olivadice.html'
         html = page.read_text(encoding='utf-8')
         self.assertIn('id="root"', html)
+        self.assertIn('name="color-scheme" content="light dark"', html)
+        self.assertIn('color-scheme:light dark', html)
+        self.assertIn('prefers-color-scheme: dark', html)
         self.assertIn('<script type="module">', html)
         self.assertIn('<style>', html)
         self.assertNotIn('src="./assets/', html)

@@ -23,6 +23,8 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
+      - name: Install Python dependencies
+        run: python3 -m pip install requests
       - name: Install frontend dependencies
         run: npm ci --prefix frontend
       - name: Lint frontend

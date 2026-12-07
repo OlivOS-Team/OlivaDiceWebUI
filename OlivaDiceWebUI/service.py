@@ -2,15 +2,26 @@
 
 import copy
 import datetime
+import importlib
 import importlib.util
 import json
+import math
+import os
 import re
+import sys
 import threading
+import time
 from pathlib import Path
 
 from . import reply_fields
 
 LOCK = threading.RLock()
+_HELP_DIR_CACHE = {}
+ONLINE_STATUS_URL = 'https://api.oliva.icu/info/'
+ONLINE_STATUS_TTL = 2 * 60 * 60
+ONLINE_STATUS_ERROR_TTL = 5 * 60
+_ONLINE_STATUS_LOCK = threading.Lock()
+_ONLINE_STATUS_CACHE = {'value': None, 'expires': 0.0}
 REPLY_NOTES = json.loads(Path(__file__).with_name('reply_notes.json').read_text(encoding='utf-8'))
 SWITCH_NOTES = json.loads(Path(__file__).with_name('switch_notes.json').read_text(encoding='utf-8'))
 
@@ -131,6 +142,46 @@ def _content_hash(core, bot_hash):
     return redirected if isinstance(redirected, str) else bot_hash
 
 
+def online_status():
+    """Return the OlivaDice global online count with a 2-hour cache (non-fatal on error)."""
+    gui = sys.modules.get('OlivaDiceNativeGUI')
+    gui_count = getattr(getattr(gui, 'load', None), 'onlineAPICount', None)
+    if isinstance(gui_count, (int, str)):
+        text = str(gui_count).strip()
+        if text.isdigit():
+            return {'online': text}
+
+    now = time.monotonic()
+    with _ONLINE_STATUS_LOCK:
+        if now < _ONLINE_STATUS_CACHE['expires']:
+            return {'online': _ONLINE_STATUS_CACHE['value']}
+
+    value = None
+    try:
+        import requests
+        core = _core()
+        headers = {'User-Agent': getattr(getattr(core, 'data', None), 'bot_version_short_header', 'OlivaDiceWebUI')}
+        web_tool = getattr(core, 'webTool', None)
+        proxies = web_tool.get_system_proxy() if web_tool and hasattr(web_tool, 'get_system_proxy') else None
+        response = requests.get(ONLINE_STATUS_URL, headers=headers, proxies=proxies, timeout=5)
+        payload = response.json()
+        if isinstance(payload, dict) and payload.get('status') == 200 and payload.get('code') == 0:
+            day = payload.get('data', {}).get('online', {}).get('day')
+            if day is not None:
+                text = str(day).strip()
+                if text:
+                    value = text
+    except Exception:
+        value = None
+
+    with _ONLINE_STATUS_LOCK:
+        _ONLINE_STATUS_CACHE['value'] = value
+        _ONLINE_STATUS_CACHE['expires'] = time.monotonic() + (
+            ONLINE_STATUS_TTL if value is not None else ONLINE_STATUS_ERROR_TTL
+        )
+    return {'online': value}
+
+
 def accounts(proc):
     with LOCK:
         result = [{'hash': 'unity', 'label': '全局设置', 'platform': 'global', 'model': '', 'id': 'unity'}]
@@ -139,9 +190,150 @@ def accounts(proc):
             name = str(platform.get('platform', '未知平台'))
             model = str(platform.get('model', ''))
             bot_id = str(getattr(info, 'id', bot_hash))
-            result.append({'hash': bot_hash, 'label': '{} · {}'.format(name, bot_id),
+            result.append({'hash': bot_hash, 'label': '{} ({})'.format(name, bot_id),
                            'platform': name, 'model': model, 'id': bot_id})
         return result
+
+
+def _switch_summary(console, target_hash):
+    switch_values = (
+        getattr(console, 'dictConsoleSwitch', {}).get(target_hash, {})
+        if console is not None else {}
+    )
+    if not isinstance(switch_values, dict):
+        switch_values = {}
+    count = sum(1 for value in switch_values.values() if type(value) is int)
+    global_enable = switch_values.get('globalEnable')
+    enabled = type(global_enable) is int and global_enable == 1
+    return count, enabled
+
+
+def _censor_count(core, target_hash):
+    censor_mod = getattr(core, 'censorAPI', None)
+    if censor_mod is None or not hasattr(censor_mod, 'getConfigList'):
+        return False, 0
+    try:
+        items = censor_mod.getConfigList(target_hash)
+    except Exception:
+        return False, 0
+    return True, len(items) if isinstance(items, list) else 0
+
+
+def _chance_rule_count(proc, target_hash):
+    try:
+        loaded = 'ChanceCustom' in proc.get_plugin_list()
+    except Exception:
+        loaded = False
+    if not loaded:
+        return False, 0
+    try:
+        module = importlib.import_module('ChanceCustom')
+    except (ImportError, AttributeError):
+        return False, 0
+    custom = getattr(getattr(module, 'load', None), 'dictCustomData', None)
+    if not isinstance(custom, dict):
+        return False, 0
+    version = custom.get('dataVersion')
+    if isinstance(version, bool) or version != 2:
+        return False, 0
+    data = custom.get('data')
+    if not isinstance(data, dict):
+        return False, 0
+    rules = data.get(target_hash, {})
+    return True, len(rules) if isinstance(rules, dict) else 0
+
+
+def dashboard_summary(proc, bot_hash):
+    """Return lightweight dashboard counters directly from memory."""
+    _check_account(proc, bot_hash)
+    with LOCK:
+        core = _core()
+        console = getattr(core, 'console', None)
+
+        global_settings, global_enabled = _switch_summary(console, 'unity')
+        global_censor_ok, global_censors = _censor_count(core, 'unity')
+        global_chance_ok, global_chance_rules = _chance_rule_count(proc, 'unity')
+        backup_available = _master_installed(proc)
+        backup_values = (
+            getattr(console, 'dictBackupConfig', {}).get('unity', {})
+            if console is not None else {}
+        )
+        if not isinstance(backup_values, dict):
+            backup_values = {}
+        is_backup = backup_values.get('isBackup')
+        # OlivaDiceMaster uses inverted semantics: 0 = enabled, 1 = disabled (default 0).
+        backup_enabled = backup_available and (
+            (type(is_backup) is int and is_backup == 0)
+            or (is_backup is None and bool(backup_values))
+        )
+        pass_day = backup_values.get('passDay')
+        backup_pass_day = pass_day if type(pass_day) is int else None
+        global_summary = {
+            'settings': global_settings,
+            'enabled': global_enabled,
+            'censorAvailable': global_censor_ok,
+            'censors': global_censors,
+            'chanceAvailable': global_chance_ok,
+            'chanceRules': global_chance_rules,
+            'backupAvailable': backup_available,
+            'backupEnabled': backup_enabled,
+            'backupPassDay': backup_pass_day,
+        }
+
+        if bot_hash == 'unity':
+            return {
+                'settings': 0,
+                'enabled': False,
+                'replies': 0,
+                'docs': 0,
+                'decks': 0,
+                'censorAvailable': global_censor_ok,
+                'censors': 0,
+                'chanceAvailable': global_chance_ok,
+                'chanceRules': 0,
+                'global': global_summary,
+            }
+
+        settings_count, enabled = _switch_summary(console, bot_hash)
+        censor_ok, censors_count = _censor_count(core, bot_hash)
+        chance_ok, chance_rules = _chance_rule_count(proc, bot_hash)
+
+        msg_custom = getattr(core, 'msgCustom', None)
+        reply_values = (
+            getattr(msg_custom, 'dictStrCustomDict', {}).get(bot_hash, {})
+            if msg_custom is not None else {}
+        )
+        replies_count = (
+            sum(1 for key, value in reply_values.items()
+                if isinstance(key, str) and isinstance(value, str))
+            if isinstance(reply_values, dict) else 0
+        )
+
+        help_data = getattr(core, 'helpDocData', None)
+        if help_data is None:
+            docs_count = 0
+        else:
+            _ensure_help_loaded(core, bot_hash)
+            help_values = getattr(help_data, 'dictHelpDoc', {}).get(bot_hash, {})
+            docs_count = (
+                sum(1 for key, value in help_values.items()
+                    if isinstance(key, str) and isinstance(value, str))
+                if isinstance(help_values, dict) else 0
+            )
+
+        decks_count = deck_group_count(proc, bot_hash)
+        return {
+            'settings': settings_count,
+            'enabled': enabled,
+            'replies': replies_count,
+            'docs': docs_count,
+            'decks': decks_count,
+            'censorAvailable': censor_ok,
+            'censors': censors_count,
+            'chanceAvailable': chance_ok,
+            'chanceRules': chance_rules,
+            'global': global_summary,
+        }
 
 
 def switches(proc, bot_hash):
@@ -204,6 +396,123 @@ def replies(proc, bot_hash, reply_registry=None):
             result.append({'key': key, 'value': value, 'note': note, 'field_metadata': metadata,
                            'modified': modified, 'default': default if isinstance(default, str) else None})
         return result
+
+
+def _reply_entry(key, value, defaults, registry, available):
+    default = defaults.get(key)
+    if isinstance(default, str):
+        modified = value != default
+    else:
+        modified = True
+    declaration = registry.get(key, available)
+    metadata = declaration['metadata'] if declaration else reply_fields.undeclared_metadata()
+    note = declaration['note'] if declaration and declaration['note'] else REPLY_NOTES.get(key, '')
+    return {
+        'key': key, 'value': value, 'note': note, 'field_metadata': metadata,
+        'modified': modified, 'default': default if isinstance(default, str) else None,
+    }
+
+
+def _paginate(items, page=1, page_size=100, default_size=100):
+    try:
+        size = max(1, min(500, int(page_size)))
+    except (TypeError, ValueError):
+        size = default_size
+    try:
+        req_page = max(1, int(page))
+    except (TypeError, ValueError):
+        req_page = 1
+    page_count = max(1, math.ceil(len(items) / size))
+    current_page = min(req_page, page_count)
+    start = (current_page - 1) * size
+    return items[start:start + size], current_page, page_count, size
+
+
+def reply_list(proc, bot_hash, query='', status='all', page=1, page_size=100,
+               selected='', locate_selected=False, reply_registry=None):
+    _check_account(proc, bot_hash, False)
+    status = status if status in ('all', 'modified', 'unmodified') else 'all'
+    q = query.lower() if isinstance(query, str) else ''
+    with LOCK:
+        core = _core()
+        values = core.msgCustom.dictStrCustomDict.get(bot_hash, {})
+        from . import gui_parity
+        defaults = gui_parity._reply_defaults(proc, bot_hash)
+        registry = reply_registry if reply_registry is not None else reply_fields.REGISTRY
+        available = proc.get_plugin_list() if hasattr(proc, 'get_plugin_list') else ['OlivaDiceCore']
+        notes = registry.note_map(available)
+        total = 0
+        matched = []
+        for key, value in values.items():
+            if not isinstance(key, str) or not isinstance(value, str):
+                continue
+            total += 1
+            default = defaults.get(key)
+            builtin = isinstance(default, str)
+            modified = (value != default) if builtin else True
+            if status == 'modified' and not modified:
+                continue
+            if status == 'unmodified' and modified:
+                continue
+            note = notes.get(key) or REPLY_NOTES.get(key, '')
+            if q and q not in key.lower() and q not in note.lower() and q not in value.lower():
+                continue
+            matched.append((key, note, value, modified, builtin))
+        try:
+            size = max(1, min(500, int(page_size)))
+        except (TypeError, ValueError):
+            size = 100
+        req_page = page
+        if locate_selected and isinstance(selected, str) and selected:
+            for index, entry in enumerate(matched):
+                if entry[0] == selected:
+                    req_page = index // size + 1
+                    break
+        page_entries, current_page, page_count, _ = _paginate(matched, req_page, size)
+        items = [
+            {
+                'key': key,
+                'preview': (note or value)[:120],
+                'modified': modified,
+                'builtin': builtin,
+            }
+            for key, note, value, modified, builtin in page_entries
+        ]
+        selected_key = ''
+        if isinstance(selected, str) and selected and isinstance(values.get(selected), str):
+            selected_key = selected
+        elif page_entries:
+            selected_key = page_entries[0][0]
+        selected_item = (
+            _reply_entry(selected_key, values[selected_key], defaults, registry, available)
+            if selected_key else None
+        )
+        return {
+            'total': total,
+            'filtered': len(matched),
+            'page': current_page,
+            'pageCount': page_count,
+            'items': items,
+            'selectedItem': selected_item,
+            'reply_tools': reply_fields.reply_tools(),
+        }
+
+
+def reply_item(proc, bot_hash, key, reply_registry=None):
+    _check_account(proc, bot_hash, False)
+    if not isinstance(key, str) or not key:
+        raise InvalidInput('回复键不存在')
+    with LOCK:
+        core = _core()
+        values = core.msgCustom.dictStrCustomDict.get(bot_hash, {})
+        value = values.get(key)
+        if not isinstance(value, str):
+            raise InvalidInput('回复键不存在')
+        from . import gui_parity
+        defaults = gui_parity._reply_defaults(proc, bot_hash)
+        registry = reply_registry if reply_registry is not None else reply_fields.REGISTRY
+        available = proc.get_plugin_list() if hasattr(proc, 'get_plugin_list') else ['OlivaDiceCore']
+        return _reply_entry(key, value, defaults, registry, available)
 
 
 def set_reply(proc, bot_hash, key, value=None, reset=False):
@@ -342,15 +651,36 @@ def _save_help_docs(help_mod, bot_hash):
         save(bot_hash)
 
 
-def _merge_help_files(defaults, directory):
+def _read_help_dir(directory):
     path = Path(directory)
+    cache_key = str(path)
     if not path.is_dir():
-        return
-    for file in path.iterdir():
-        if not file.is_file():
-            continue
+        _HELP_DIR_CACHE.pop(cache_key, None)
+        return {}
+    entries = []
+    try:
+        with os.scandir(path) as iterator:
+            for entry in iterator:
+                try:
+                    if not entry.is_file():
+                        continue
+                    stat = entry.stat()
+                    entries.append((
+                        entry.name, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size, stat.st_ino,
+                    ))
+                except OSError:
+                    continue
+    except OSError:
+        return {}
+    entries.sort()
+    signature = tuple(entries)
+    cached = _HELP_DIR_CACHE.get(cache_key)
+    if cached is not None and cached[0] == signature:
+        return cached[1]
+    parsed = {}
+    for name, *_ in entries:
         try:
-            payload = json.loads(file.read_text(encoding='utf-8'))
+            payload = json.loads((path / name).read_text(encoding='utf-8'))
         except (OSError, ValueError):
             continue
         values = payload.get('helpdoc') if isinstance(payload, dict) else None
@@ -358,7 +688,13 @@ def _merge_help_files(defaults, directory):
             continue
         for key, value in values.items():
             if isinstance(key, str) and isinstance(value, str):
-                defaults[key] = value
+                parsed[key] = value
+    _HELP_DIR_CACHE[cache_key] = (signature, parsed)
+    return parsed
+
+
+def _merge_help_files(defaults, directory):
+    defaults.update(_read_help_dir(directory))
 
 
 def _help_defaults(core, bot_hash):
@@ -370,6 +706,15 @@ def _help_defaults(core, bot_hash):
     _merge_help_files(defaults, root / 'unity' / 'extend' / 'helpdoc')
     _merge_help_files(defaults, root / bot_hash / 'extend' / 'helpdoc')
     return defaults
+
+
+def _help_entry(key, value, custom, defaults):
+    default = defaults.get(key)
+    default = default if isinstance(default, str) else None
+    return {
+        'key': key, 'value': value, 'custom': key in custom,
+        'modified': default is None or value != default, 'default': default,
+    }
 
 
 def help_docs(proc, bot_hash):
@@ -391,13 +736,101 @@ def help_docs(proc, bot_hash):
         for key, value in values.items():
             if not isinstance(key, str) or not isinstance(value, str):
                 continue
-            default = defaults.get(key)
-            default = default if isinstance(default, str) else None
-            result.append({
-                'key': key, 'value': value, 'custom': key in custom,
-                'modified': default is None or value != default, 'default': default,
-            })
+            result.append(_help_entry(key, value, custom, defaults))
         return result
+
+
+def help_doc_list(proc, bot_hash, query='', status='all', page=1, page_size=100,
+                  selected='', locate_selected=False, limit=None):
+    _check_help_account(proc, bot_hash)
+    status = status if status in ('all', 'modified', 'unmodified', 'custom') else 'all'
+    q = query.lower() if isinstance(query, str) else ''
+    effective_size = limit if limit is not None else page_size
+    with LOCK:
+        core = _core()
+        data = getattr(core, 'helpDocData', None)
+        if data is None:
+            return {'total': 0, 'shown': 0, 'page': 1, 'pageCount': 1,
+                    'truncated': False, 'items': [], 'selectedItem': None}
+        _ensure_help_loaded(core, bot_hash)
+        values = data.dictHelpDoc.get(bot_hash, {})
+        custom = data.dictHelpDocDefault.get(bot_hash, {})
+        if not isinstance(values, dict):
+            return {'total': 0, 'shown': 0, 'page': 1, 'pageCount': 1,
+                    'truncated': False, 'items': [], 'selectedItem': None}
+        if not isinstance(custom, dict):
+            custom = {}
+        defaults = _help_defaults(core, bot_hash)
+        total = 0
+        matched = []
+        for key, value in values.items():
+            if not isinstance(key, str) or not isinstance(value, str):
+                continue
+            total += 1
+            default = defaults.get(key)
+            builtin = isinstance(default, str)
+            is_custom = key in custom
+            modified = (not builtin) or value != default
+            if status == 'custom' and not is_custom:
+                continue
+            if status == 'modified' and not modified:
+                continue
+            if status == 'unmodified' and modified:
+                continue
+            if q and q not in key.lower() and q not in value.lower():
+                continue
+            matched.append({
+                'key': key, 'custom': is_custom, 'modified': modified, 'builtin': builtin,
+            })
+        try:
+            size = max(1, min(500, int(effective_size)))
+        except (TypeError, ValueError):
+            size = 100
+        req_page = page
+        if locate_selected and isinstance(selected, str) and selected:
+            for index, entry in enumerate(matched):
+                if entry['key'] == selected:
+                    req_page = index // size + 1
+                    break
+        items, current_page, page_count, _ = _paginate(matched, req_page, size)
+        selected_key = ''
+        if isinstance(selected, str) and selected and isinstance(values.get(selected), str):
+            selected_key = selected
+        elif items:
+            selected_key = items[0]['key']
+        selected_item = (
+            _help_entry(selected_key, values[selected_key], custom, defaults)
+            if selected_key else None
+        )
+        return {
+            'total': total,
+            'shown': len(matched),
+            'page': current_page,
+            'pageCount': page_count,
+            'truncated': len(matched) > len(items),
+            'items': items,
+            'selectedItem': selected_item,
+        }
+
+
+def help_doc_item(proc, bot_hash, key):
+    _check_help_account(proc, bot_hash)
+    if not isinstance(key, str) or not key:
+        raise InvalidInput('帮助词条不存在')
+    with LOCK:
+        core = _core()
+        data = getattr(core, 'helpDocData', None)
+        if data is None:
+            raise InvalidInput('帮助文档未加载')
+        _ensure_help_loaded(core, bot_hash)
+        values = data.dictHelpDoc.get(bot_hash, {})
+        custom = data.dictHelpDocDefault.get(bot_hash, {})
+        if not isinstance(values, dict) or not isinstance(values.get(key), str):
+            raise InvalidInput('帮助词条不存在')
+        if not isinstance(custom, dict):
+            custom = {}
+        defaults = _help_defaults(core, bot_hash)
+        return _help_entry(key, values[key], custom, defaults)
 
 
 def export_help_docs(proc, bot_hash):
@@ -430,7 +863,7 @@ def import_help_docs(proc, bot_hash, data):
         return dict(custom)
 
 
-def set_help_doc(proc, bot_hash, key, value=None, delete=False):
+def set_help_doc(proc, bot_hash, key, value=None, delete=False, create=False):
     _check_help_account(proc, bot_hash)
     if not isinstance(key, str) or not key.strip() or len(key) > 100 or (not delete and (not isinstance(value, str) or len(value) > 20000)):
         raise InvalidInput('帮助词条格式无效')
@@ -444,6 +877,8 @@ def set_help_doc(proc, bot_hash, key, value=None, delete=False):
             values.pop(name, None)
             _save_help_docs(help_mod, bot_hash)
             return None
+        if create and name in values:
+            raise InvalidInput('词条已存在，请在列表中编辑')
         custom[name] = value
         values[name] = value
         _save_help_docs(help_mod, bot_hash)
@@ -576,13 +1011,87 @@ def censors(proc, bot_hash):
         }
 
 
-def set_censor(proc, bot_hash, action, word=None, words=None):
+def censor_list(proc, bot_hash, query='', page=1, page_size=100):
+    _check_account(proc, bot_hash)
+    q = query.lower() if isinstance(query, str) else ''
+    with LOCK:
+        module = _censor_mod()
+        data = module.getCensorSnapshot(bot_hash)
+        words = data['config']
+        from_files = data['fromFiles']
+        raw_files = data.get('files') if isinstance(data.get('files'), list) else []
+        file_summaries = [
+            {'name': item['name'], 'count': int(item.get('count', len(item.get('lines') or [])))}
+            for item in raw_files
+            if isinstance(item, dict) and item.get('name')
+        ]
+        matched = [word for word in words if q in word.lower()] if q else words
+        page_words, current_page, page_count, _ = _paginate(matched, page, page_size)
+        return {
+            'scope': bot_hash,
+            'count': len(words),
+            'filtered': len(matched),
+            'page': current_page,
+            'pageCount': page_count,
+            'words': list(page_words),
+            'fromFileCount': len(from_files),
+            'inheritedCount': len(set(module.getConfigList('unity')) - set(words)) if bot_hash != 'unity' else 0,
+            'fileSummaries': file_summaries,
+        }
+
+
+def censor_file(proc, bot_hash, name='', query='', page=1, page_size=100, limit=None):
+    _check_account(proc, bot_hash)
+    q = query.lower() if isinstance(query, str) else ''
+    effective_size = limit if limit is not None else page_size
+    with LOCK:
+        module = _censor_mod()
+        data = module.getCensorSnapshot(bot_hash)
+        raw_files = [
+            item for item in (data.get('files') if isinstance(data.get('files'), list) else [])
+            if isinstance(item, dict) and item.get('name')
+        ]
+        target = next((item for item in raw_files if item['name'] == name), None) if name else None
+        if target is None and raw_files:
+            target = raw_files[0]
+        if target is None:
+            return {'name': '', 'count': 0, 'matched': 0, 'page': 1, 'pageCount': 1,
+                    'truncated': False, 'lines': []}
+        lines = target.get('lines') if isinstance(target.get('lines'), list) else []
+        matched = []
+        for line in lines:
+            text = line if isinstance(line, str) else str(line)
+            if q and q not in text.lower():
+                continue
+            matched.append(text)
+        page_lines, current_page, page_count, _ = _paginate(matched, page, effective_size)
+        return {
+            'name': target['name'],
+            'count': int(target.get('count', len(lines))),
+            'matched': len(matched),
+            'page': current_page,
+            'pageCount': page_count,
+            'truncated': len(matched) > len(page_lines),
+            'lines': list(page_lines),
+        }
+
+
+def set_censor(proc, bot_hash, action, word=None, words=None,
+               compact=False, query='', page=1, page_size=100):
     _check_account(proc, bot_hash)
     if action not in ('add', 'delete', 'replace', 'import', 'clear', 'reload'):
         raise InvalidInput('敏感词操作无效')
     with LOCK:
         module = _censor_mod()
         current = list(module.getConfigList(bot_hash))
+        def _result(report=None):
+            snapshot = (
+                censor_list(proc, bot_hash, query=query, page=page, page_size=page_size)
+                if compact else censors(proc, bot_hash)
+            )
+            if report is not None:
+                snapshot['report'] = report
+            return snapshot
         if action == 'reload':
             try:
                 module.reloadConfigList(bot_hash)
@@ -591,11 +1100,11 @@ def set_censor(proc, bot_hash, action, word=None, words=None):
             except ValueError as error:
                 raise InvalidInput(str(error))
             module.rebuildCensorByHash(bot_hash)
-            return censors(proc, bot_hash)
+            return _result()
         if action == 'clear':
             module.setConfigList(bot_hash, [])
             module.rebuildCensorByHash(bot_hash)
-            return censors(proc, bot_hash)
+            return _result()
         if action == 'add':
             raw_lines = words if isinstance(words, list) else ([word] if word is not None else [])
             report = module.summarizeCensorAdds(current, raw_lines)
@@ -604,14 +1113,12 @@ def set_censor(proc, bot_hash, action, word=None, words=None):
             if report['accepted']:
                 module.setConfigList(bot_hash, list(current) + report['accepted'])
                 module.rebuildCensorByHash(bot_hash)
-            snapshot = censors(proc, bot_hash)
-            snapshot['report'] = {
+            return _result({
                 'total': report['total'],
                 'success': report['success'],
                 'failed': report['failed'],
                 'failures': report['failures'],
-            }
-            return snapshot
+            })
         if action == 'delete':
             incoming = module.normalizeCensorWordList([word] if word is not None else [])
             if not incoming:
@@ -622,7 +1129,7 @@ def set_censor(proc, bot_hash, action, word=None, words=None):
             current.remove(target)
             module.setConfigList(bot_hash, current)
             module.rebuildCensorByHash(bot_hash)
-            return censors(proc, bot_hash)
+            return _result()
         if action == 'replace':
             # 修改词条:把旧词换成新词,位置保持不变。
             old = module.normalizeCensorWord(word)
@@ -635,13 +1142,13 @@ def set_censor(proc, bot_hash, action, word=None, words=None):
             current[index] = new
             module.setConfigList(bot_hash, current)
             module.rebuildCensorByHash(bot_hash)
-            return censors(proc, bot_hash)
+            return _result()
         incoming = module.normalizeCensorWordList(words or [])
         if not incoming:
             raise InvalidInput('导入内容没有有效的敏感词')
         module.setConfigList(bot_hash, incoming)
         module.rebuildCensorByHash(bot_hash)
-        return censors(proc, bot_hash)
+        return _result()
 
 
 def export_censors(proc, bot_hash):

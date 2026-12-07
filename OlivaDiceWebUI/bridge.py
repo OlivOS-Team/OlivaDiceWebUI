@@ -73,20 +73,71 @@ def _get(proc, path, query):
     bot_hash = query.get('bot', ['unity'])[0]
     if path == '/api/accounts':
         return {'accounts': service.accounts(proc), 'version': plugin_version()}
+    if path == '/api/summary':
+        summary = service.dashboard_summary(proc, bot_hash)
+        try:
+            command = gui_parity.master_command()
+        except (AttributeError, TypeError):
+            command = None
+        summary['masterCommand'] = command
+        return summary
+    if path == '/api/online-status':
+        return service.online_status()
     if path == '/api/switches':
         return {'switches': service.switches(proc, bot_hash)}
     if path == '/api/replies':
         return {'replies': service.replies(proc, bot_hash), 'reply_tools': reply_fields.reply_tools()}
+    if path == '/api/replies/list':
+        return service.reply_list(
+            proc, bot_hash,
+            query=query.get('q', [''])[0],
+            status=query.get('status', ['all'])[0],
+            page=query.get('page', ['1'])[0],
+            page_size=query.get('pageSize', ['100'])[0],
+            selected=query.get('selected', [''])[0],
+            locate_selected=query.get('locate', ['0'])[0] == '1',
+        )
+    if path == '/api/replies/item':
+        return {'item': service.reply_item(proc, bot_hash, query.get('key', [''])[0])}
     if path == '/api/masters':
         return {'masters': service.masters(proc, bot_hash)}
     if path == '/api/relations':
         return service.relations(proc)
     if path == '/api/help':
         return {'docs': service.help_docs(proc, bot_hash)}
+    if path == '/api/help/list':
+        return service.help_doc_list(
+            proc, bot_hash,
+            query=query.get('q', [''])[0],
+            status=query.get('status', ['all'])[0],
+            page=query.get('page', ['1'])[0],
+            page_size=query.get('pageSize', ['100'])[0],
+            selected=query.get('selected', [''])[0],
+            locate_selected=query.get('locate', ['0'])[0] == '1',
+            limit=query.get('limit', [None])[0],
+        )
+    if path == '/api/help/item':
+        return {'doc': service.help_doc_item(proc, bot_hash, query.get('key', [''])[0])}
     if path == '/api/help/export':
         return {'docs': service.export_help_docs(proc, bot_hash)}
     if path == '/api/censor':
         return service.censors(proc, bot_hash)
+    if path == '/api/censor/list':
+        return service.censor_list(
+            proc, bot_hash,
+            query=query.get('q', [''])[0],
+            page=query.get('page', ['1'])[0],
+            page_size=query.get('pageSize', ['100'])[0],
+        )
+    if path == '/api/censor/file':
+        return service.censor_file(
+            proc, bot_hash,
+            name=query.get('name', [''])[0],
+            query=query.get('q', [''])[0],
+            page=query.get('page', ['1'])[0],
+            page_size=query.get('pageSize', ['100'])[0],
+            limit=query.get('limit', [None])[0],
+        )
     if path == '/api/censor/export':
         return {'words': service.export_censors(proc, bot_hash)}
     if path == '/api/decks':
@@ -108,8 +159,29 @@ def _get(proc, path, query):
         return {'path': deck_management.deck_folder(proc, bot_hash)}
     if path == '/api/deck-market':
         return deck_management.market(proc, query.get('refresh', ['0'])[0] == '1')
+    if path == '/api/deck-market/list':
+        return deck_management.market_list(
+            proc,
+            refresh=query.get('refresh', ['0'])[0] == '1',
+            query=query.get('q', [''])[0],
+            page=query.get('page', ['1'])[0],
+            page_size=query.get('pageSize', ['100'])[0],
+        )
     if path == '/api/chance-custom':
         return chance_custom.snapshot(proc, bot_hash)
+    if path == '/api/chance-custom/list':
+        return chance_custom.list_view(
+            proc, bot_hash,
+            query=query.get('q', [''])[0],
+            page=query.get('page', ['1'])[0],
+            page_size=query.get('pageSize', ['100'])[0],
+            selected=query.get('selected', [''])[0],
+            locate_selected=query.get('locate', ['0'])[0] == '1',
+        )
+    if path == '/api/chance-custom/rule':
+        return {'rule': chance_custom.get_rule(proc, bot_hash, query.get('key', [''])[0])}
+    if path == '/api/chance-custom/rule-keys':
+        return {'rules': chance_custom.rule_keys(proc, bot_hash, query=query.get('q', [''])[0])}
     raise service.InvalidInput('接口不存在')
 
 
@@ -127,11 +199,16 @@ def _post(proc, path, data):
     elif path == '/api/relations':
         result = service.change_relation(proc, data.get('action'), data.get('slave'), data.get('master'))
     elif path == '/api/help':
-        result = service.set_help_doc(proc, bot_hash, data.get('key'), data.get('value'),
-                                      data.get('action') == 'delete')
+        result = service.set_help_doc(
+            proc, bot_hash, data.get('key'), data.get('value'),
+            data.get('action') == 'delete', bool(data.get('create')))
     elif path == '/api/censor':
         result = service.set_censor(
-            proc, bot_hash, data.get('action'), data.get('word'), data.get('words'))
+            proc, bot_hash, data.get('action'), data.get('word'), data.get('words'),
+            compact=bool(data.get('compact')),
+            query=data.get('q', ''),
+            page=data.get('page', 1),
+            page_size=data.get('pageSize', 100))
     elif path == '/api/help/manage':
         if data.get('action') != 'import':
             raise service.InvalidInput('帮助文档操作无效')

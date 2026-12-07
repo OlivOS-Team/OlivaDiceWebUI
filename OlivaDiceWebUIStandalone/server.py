@@ -474,6 +474,23 @@ def handler_factory(proc, token):
             try:
                 if path.path == '/api/accounts':
                     self._send(200, {'accounts': service.accounts(proc), 'version': plugin_version()})
+                elif path.path == '/api/summary':
+                    summary = service.dashboard_summary(proc, bot_hash)
+                    try:
+                        command = gui_parity.master_command()
+                    except (AttributeError, TypeError):
+                        command = None
+                    summary['masterCommand'] = command
+                    net = network_state()
+                    active_net = net.get('active') or {}
+                    summary['server'] = {
+                        'bind': str(active_net.get('bind', BIND_HOST)),
+                        'port': int(active_net.get('port', PORT)),
+                        'restartRequired': bool(net.get('restartRequired')),
+                    }
+                    self._send(200, summary)
+                elif path.path == '/api/online-status':
+                    self._send(200, service.online_status())
                 elif path.path == '/api/server-config':
                     self._send(200, network_state())
                 elif path.path == '/api/switches':
@@ -483,14 +500,61 @@ def handler_factory(proc, token):
                         'replies': service.replies(proc, bot_hash, reply_registry=_REPLY_FIELD_REGISTRY),
                         'reply_tools': reply_fields.reply_tools(),
                     })
+                elif path.path == '/api/replies/list':
+                    self._send(200, service.reply_list(
+                        proc, bot_hash,
+                        query=query.get('q', [''])[0],
+                        status=query.get('status', ['all'])[0],
+                        page=query.get('page', ['1'])[0],
+                        page_size=query.get('pageSize', ['100'])[0],
+                        selected=query.get('selected', [''])[0],
+                        locate_selected=query.get('locate', ['0'])[0] == '1',
+                        reply_registry=_REPLY_FIELD_REGISTRY,
+                    ))
+                elif path.path == '/api/replies/item':
+                    self._send(200, {
+                        'item': service.reply_item(
+                            proc, bot_hash, query.get('key', [''])[0],
+                            reply_registry=_REPLY_FIELD_REGISTRY,
+                        ),
+                    })
                 elif path.path == '/api/masters':
                     self._send(200, {'masters': service.masters(proc, bot_hash)})
                 elif path.path == '/api/relations':
                     self._send(200, service.relations(proc))
                 elif path.path == '/api/help':
                     self._send(200, {'docs': service.help_docs(proc, bot_hash)})
+                elif path.path == '/api/help/list':
+                    self._send(200, service.help_doc_list(
+                        proc, bot_hash,
+                        query=query.get('q', [''])[0],
+                        status=query.get('status', ['all'])[0],
+                        page=query.get('page', ['1'])[0],
+                        page_size=query.get('pageSize', ['100'])[0],
+                        selected=query.get('selected', [''])[0],
+                        locate_selected=query.get('locate', ['0'])[0] == '1',
+                        limit=query.get('limit', [None])[0],
+                    ))
+                elif path.path == '/api/help/item':
+                    self._send(200, {'doc': service.help_doc_item(proc, bot_hash, query.get('key', [''])[0])})
                 elif path.path == '/api/censor':
                     self._send(200, service.censors(proc, bot_hash))
+                elif path.path == '/api/censor/list':
+                    self._send(200, service.censor_list(
+                        proc, bot_hash,
+                        query=query.get('q', [''])[0],
+                        page=query.get('page', ['1'])[0],
+                        page_size=query.get('pageSize', ['100'])[0],
+                    ))
+                elif path.path == '/api/censor/file':
+                    self._send(200, service.censor_file(
+                        proc, bot_hash,
+                        name=query.get('name', [''])[0],
+                        query=query.get('q', [''])[0],
+                        page=query.get('page', ['1'])[0],
+                        page_size=query.get('pageSize', ['100'])[0],
+                        limit=query.get('limit', [None])[0],
+                    ))
                 elif path.path == '/api/censor/export':
                     self._send(200, {'words': service.export_censors(proc, bot_hash)})
                 elif path.path == '/api/help/export':
@@ -514,8 +578,29 @@ def handler_factory(proc, token):
                     self._send(200, {'path': deck_management.deck_folder(proc, bot_hash)})
                 elif path.path == '/api/deck-market':
                     self._send(200, deck_management.market(proc, query.get('refresh', ['0'])[0] == '1'))
+                elif path.path == '/api/deck-market/list':
+                    self._send(200, deck_management.market_list(
+                        proc,
+                        refresh=query.get('refresh', ['0'])[0] == '1',
+                        query=query.get('q', [''])[0],
+                        page=query.get('page', ['1'])[0],
+                        page_size=query.get('pageSize', ['100'])[0],
+                    ))
                 elif path.path == '/api/chance-custom':
                     self._send(200, chance_custom.snapshot(proc, bot_hash))
+                elif path.path == '/api/chance-custom/list':
+                    self._send(200, chance_custom.list_view(
+                        proc, bot_hash,
+                        query=query.get('q', [''])[0],
+                        page=query.get('page', ['1'])[0],
+                        page_size=query.get('pageSize', ['100'])[0],
+                        selected=query.get('selected', [''])[0],
+                        locate_selected=query.get('locate', ['0'])[0] == '1',
+                    ))
+                elif path.path == '/api/chance-custom/rule':
+                    self._send(200, {'rule': chance_custom.get_rule(proc, bot_hash, query.get('key', [''])[0])})
+                elif path.path == '/api/chance-custom/rule-keys':
+                    self._send(200, {'rules': chance_custom.rule_keys(proc, bot_hash, query=query.get('q', [''])[0])})
                 elif path.path == '/api/account/export':
                     self._send(200, gui_parity.account_export(proc, bot_hash), 'application/zip', 'account_export_{}.zip'.format(bot_hash))
                 else:
@@ -567,10 +652,16 @@ def handler_factory(proc, token):
                 elif path == '/api/relations':
                     result = service.change_relation(proc, data.get('action'), data.get('slave'), data.get('master'))
                 elif path == '/api/help':
-                    result = service.set_help_doc(proc, bot_hash, data.get('key'), data.get('value'), data.get('action') == 'delete')
+                    result = service.set_help_doc(
+                        proc, bot_hash, data.get('key'), data.get('value'),
+                        data.get('action') == 'delete', bool(data.get('create')))
                 elif path == '/api/censor':
                     result = service.set_censor(
-                        proc, bot_hash, data.get('action'), data.get('word'), data.get('words'))
+                        proc, bot_hash, data.get('action'), data.get('word'), data.get('words'),
+                        compact=bool(data.get('compact')),
+                        query=data.get('q', ''),
+                        page=data.get('page', 1),
+                        page_size=data.get('pageSize', 100))
                 elif path == '/api/help/manage':
                     if data.get('action') != 'import':
                         raise service.InvalidInput('帮助文档操作无效')
