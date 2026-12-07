@@ -393,7 +393,9 @@ function Dashboard({
   const copyTimerRef = React.useRef<number | null>(null);
   const mountedRef = React.useRef(true);
   const bots = React.useMemo(() => accounts.filter(item => item.hash !== 'unity'), [accounts]);
-  const scope = bot === 'unity' ? bots[0]?.hash : bot;
+  const isGlobal = bot === 'unity';
+  const current = isGlobal ? undefined : bots.find(account => account.hash === bot);
+  const scope = current?.hash;
 
   React.useEffect(() => {
     mountedRef.current = true;
@@ -478,8 +480,6 @@ function Dashboard({
       active = false;
     };
   }, [scope, token, notify]);
-
-  const current = bots.find(account => account.hash === scope);
 
   const copyMasterCommand = async () => {
     if (!masterCommand) return;
@@ -637,13 +637,92 @@ function Dashboard({
     },
   ];
 
+  const globalPanel = (
+    <div className="overflow-hidden rounded-lg border border-border bg-card">
+      <PanelBar title={t('dashboard.global.title')} />
+      <div
+        className={cn(
+          'grid grid-cols-2 gap-px bg-border',
+          standalone ? 'lg:grid-cols-5' : 'lg:grid-cols-4',
+        )}
+      >
+        {globalTiles.map(tile => (
+          <DashboardMetricTile
+            key={tile.id}
+            tile={tile}
+          />
+        ))}
+      </div>
+    </div>
+  );
+
+  const accountPanel = !isGlobal && (
+    <div className="overflow-hidden rounded-lg border border-border bg-card">
+      <PanelBar title={t('dashboard.currentAccount.title')} />
+      <div className="p-4 sm:p-5">
+        {current ? (
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <div className="break-words text-sm font-semibold text-foreground sm:text-base">
+                {translateAccountLabel(current)}
+              </div>
+              <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 break-all font-mono text-xs text-muted-foreground">
+                <span>{current.model || t('shell.account.defaultModel')}</span>
+                <span className="opacity-75">{scope}</span>
+              </div>
+            </div>
+            <div className="flex shrink-0 flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => navigate('settings', scope)}
+              >
+                {t('dashboard.shortcut.settings')}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => navigate('accounts', scope)}
+              >
+                {t('dashboard.shortcut.masters')}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-muted-foreground">{t('dashboard.currentAccount.empty')}</p>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => navigate('accounts')}
+            >
+              {t('dashboard.shortcut.accounts')}
+              <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
+            </Button>
+          </div>
+        )}
+      </div>
+      <div className="grid grid-cols-2 gap-px border-t border-border bg-border sm:grid-cols-3 xl:grid-cols-6">
+        {accountTiles.map(tile => (
+          <DashboardMetricTile
+            key={tile.id}
+            tile={tile}
+          />
+        ))}
+      </div>
+    </div>
+  );
+
   return (
     <>
       <SectionTitle
         title={t('dashboard.title')}
         action={
           onlineCount !== null ? (
-            <span className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-card px-2.5 py-1 font-mono text-xs tabular-nums text-muted-foreground">
+            <span className="inline-flex items-center gap-1.5 font-mono text-xs tabular-nums text-muted-foreground">
               <span
                 aria-hidden="true"
                 className="h-2 w-2 shrink-0 rounded-full"
@@ -656,7 +735,7 @@ function Dashboard({
       />
 
       {masterCommand && (
-        <div className="mb-4 rounded-lg border border-primary/40 bg-card p-3 sm:p-4">
+        <div className="mb-4 rounded-lg border border-border bg-card p-3 sm:p-4">
           <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
             <span className="text-sm font-semibold text-foreground">
               {t('dashboard.master.title')}
@@ -689,7 +768,7 @@ function Dashboard({
                 }
               }}
               className={
-                'flex min-w-0 flex-1 cursor-pointer select-all items-center break-all rounded-sm ' +
+                'flex min-w-0 flex-1 cursor-pointer select-all items-center break-all rounded-md ' +
                 'border border-border bg-muted/60 px-3 py-2 font-mono text-sm text-foreground ' +
                 'transition-colors hover:border-primary/50 hover:bg-accent/40 ' +
                 'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring'
@@ -719,152 +798,94 @@ function Dashboard({
         </div>
       )}
 
-      <div className="overflow-hidden rounded-lg border border-border bg-card">
-        <PanelBar title={t('dashboard.global.title')} />
-        <div
-          className={cn(
-            'grid grid-cols-2 gap-px bg-border',
-            standalone ? 'lg:grid-cols-5' : 'lg:grid-cols-4',
-          )}
-        >
-          {globalTiles.map(tile => (
-            <DashboardMetricTile
-              key={tile.id}
-              tile={tile}
-            />
-          ))}
-        </div>
-      </div>
+      <div className="space-y-4">
+        {isGlobal ? (
+          globalPanel
+        ) : (
+          <>
+            {accountPanel}
+            {globalPanel}
+          </>
+        )}
 
-      <div className="mt-4 overflow-hidden rounded-lg border border-border bg-card">
-        <PanelBar title={t('dashboard.currentAccount.title')} />
-        <div className="p-4 sm:p-5">
-          {current ? (
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0">
-                <div className="break-words text-sm font-semibold text-foreground sm:text-base">
-                  {translateAccountLabel(current)}
-                </div>
-                <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 break-all font-mono text-xs text-muted-foreground">
-                  <span>{current.model || t('shell.account.defaultModel')}</span>
-                  <span className="opacity-75">{scope}</span>
-                </div>
-              </div>
-              <div className="flex shrink-0 flex-wrap gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => navigate('settings', scope)}
-                >
-                  {t('dashboard.shortcut.settings')}
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => navigate('accounts', scope)}
-                >
-                  {t('dashboard.shortcut.masters')}
-                </Button>
-              </div>
-            </div>
-          ) : (
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-sm text-muted-foreground">{t('dashboard.currentAccount.empty')}</p>
+        <div className="overflow-hidden rounded-lg border border-border bg-card">
+          <PanelBar
+            title={t('dashboard.kpi.accounts')}
+            meta={t('dashboard.accounts.count', { count: bots.length })}
+            action={
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
+                className="h-7 px-2.5 text-xs"
                 onClick={() => navigate('accounts')}
               >
                 {t('dashboard.shortcut.accounts')}
-                <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
+                <ArrowRight className="ml-1 h-3.5 w-3.5" />
               </Button>
+            }
+          />
+          {bots.length ? (
+            <div className="grid gap-1 p-2 sm:grid-cols-2 lg:grid-cols-3">
+              {bots.map(item => {
+                const active = Boolean(current && item.hash === current.hash);
+                return (
+                  <button
+                    key={item.hash}
+                    type="button"
+                    onClick={() => void selectBot(item.hash)}
+                    className={cn(
+                      'flex min-w-0 items-center gap-2.5 rounded-md px-3 py-2 text-left ' +
+                        'transition-colors focus-visible:outline-none focus-visible:ring-1 ' +
+                        'focus-visible:ring-ring',
+                      active
+                        ? 'bg-accent/65 text-foreground'
+                        : isGlobal
+                          ? 'text-muted-foreground/75 hover:bg-muted/50 hover:text-foreground'
+                          : 'text-foreground hover:bg-muted/50',
+                    )}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        'h-2 w-2 shrink-0 rounded-full',
+                        active
+                          ? 'bg-primary'
+                          : isGlobal
+                            ? 'bg-muted-foreground/30'
+                            : 'bg-muted-foreground/45',
+                      )}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium">
+                        {translateAccountLabel(item)}
+                      </span>
+                      <span className="mt-0.5 block truncate font-mono text-[11px] text-muted-foreground">
+                        {item.model || t('shell.account.defaultModel')}
+                      </span>
+                    </span>
+                    {active && (
+                      <span className="shrink-0 font-mono text-[11px] font-medium text-primary">
+                        {t('dashboard.accounts.currentTag')}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="p-4 text-sm text-muted-foreground sm:p-5">
+              {t('dashboard.overview.noAccounts')}
             </div>
           )}
         </div>
-        <div className="grid grid-cols-2 gap-px border-t border-border bg-border sm:grid-cols-3 xl:grid-cols-6">
-          {accountTiles.map(tile => (
-            <DashboardMetricTile
-              key={tile.id}
-              tile={tile}
-            />
-          ))}
-        </div>
       </div>
 
-      <div className="mt-4 overflow-hidden rounded-lg border border-border bg-card">
-        <PanelBar
-          title={t('dashboard.kpi.accounts')}
-          meta={t('dashboard.accounts.count', { count: bots.length })}
-          action={
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="h-7 px-2.5 text-xs"
-              onClick={() => navigate('accounts')}
-            >
-              {t('dashboard.shortcut.accounts')}
-              <ArrowRight className="ml-1 h-3.5 w-3.5" />
-            </Button>
-          }
-        />
-        {bots.length ? (
-          <div className="grid gap-2 p-3 sm:grid-cols-2 sm:p-4 lg:grid-cols-3">
-            {bots.map(item => {
-              const active = item.hash === scope;
-              return (
-                <button
-                  key={item.hash}
-                  type="button"
-                  onClick={() => void selectBot(item.hash)}
-                  className={cn(
-                    'flex min-w-0 items-center gap-2.5 rounded-sm border px-3 py-2.5 text-left ' +
-                      'transition-colors focus-visible:outline-none focus-visible:ring-1 ' +
-                      'focus-visible:ring-ring',
-                    active
-                      ? 'border-primary/45 bg-accent/55 text-foreground'
-                      : 'border-border bg-background/40 text-foreground hover:bg-accent/25',
-                  )}
-                >
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      'h-2 w-2 shrink-0 rounded-full',
-                      active ? 'bg-primary' : 'bg-muted-foreground/40',
-                    )}
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">
-                      {translateAccountLabel(item)}
-                    </span>
-                    <span className="mt-0.5 block truncate font-mono text-[11px] text-muted-foreground">
-                      {item.model || t('shell.account.defaultModel')}
-                    </span>
-                  </span>
-                  {active && (
-                    <span className="shrink-0 rounded-sm border border-primary/40 bg-primary/10 px-1.5 py-0.5 font-mono text-[11px] font-medium leading-none text-primary">
-                      {t('dashboard.accounts.currentTag')}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="p-4 text-sm text-muted-foreground sm:p-5">
-            {t('dashboard.overview.noAccounts')}
-          </div>
-        )}
-      </div>
-
-      <figure className="mt-4 rounded-lg border border-border bg-card px-4 py-3.5 sm:px-5">
-        <blockquote className="text-sm leading-6 text-foreground">
+      <figure className="mt-6 border-t border-border/60 pt-4">
+        <blockquote className="text-xs leading-6 text-muted-foreground sm:text-sm">
           {t('dashboard.quote.text')}
         </blockquote>
-        <figcaption className="mt-1.5 text-right font-mono text-xs text-muted-foreground">
+        <figcaption className="mt-1 text-right font-mono text-xs text-muted-foreground/80">
           {t('dashboard.quote.source')}
         </figcaption>
       </figure>
@@ -1698,7 +1719,7 @@ function OlivaDiceShell({
       id="od-shell-main"
       className="mx-auto max-w-[1440px] px-3 py-4 sm:px-4 sm:py-5 md:px-6 md:py-6"
     >
-      <div className="mb-4 flex flex-col gap-2 rounded-lg border border-border bg-bar/50 px-3 py-1.5 text-xs sm:flex-row sm:items-center sm:justify-between">
+      <div className="mb-4 flex flex-col gap-2 border-b border-border/70 pb-2.5 text-xs sm:flex-row sm:items-center sm:justify-between">
         <div className="inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-muted-foreground">
           <span className="shrink-0">{t('shell.scope.label')}</span>
           <span
