@@ -252,6 +252,7 @@ type SidebarSwipeState = {
   y: number;
   open: boolean;
   mobile: boolean;
+  backdropTap: boolean;
   width: number;
   time: number;
   lastTime: number;
@@ -956,6 +957,7 @@ function OlivaDiceShell({
   const sidebarReturnFocusRef = React.useRef<HTMLElement | null>(null);
   const sidebarSwipeRef = React.useRef<SidebarSwipeState | null>(null);
   const suppressSwipeClickRef = React.useRef(false);
+  const suppressSwipeClickTimerRef = React.useRef<number | null>(null);
   const menuOpenRef = React.useRef(menuOpen);
   const sidebarCollapsedRef = React.useRef(sidebarCollapsed);
   const isNarrowRef = React.useRef(isNarrow);
@@ -1256,13 +1258,33 @@ function OlivaDiceShell({
   }, [menuOpen, setDrawerOpen]);
 
   React.useEffect(() => {
+    const clearSuppressClick = () => {
+      suppressSwipeClickRef.current = false;
+      if (suppressSwipeClickTimerRef.current !== null) {
+        window.clearTimeout(suppressSwipeClickTimerRef.current);
+        suppressSwipeClickTimerRef.current = null;
+      }
+    };
+
+    const armSuppressClick = () => {
+      suppressSwipeClickRef.current = true;
+      if (suppressSwipeClickTimerRef.current !== null) {
+        window.clearTimeout(suppressSwipeClickTimerRef.current);
+      }
+      suppressSwipeClickTimerRef.current = window.setTimeout(() => {
+        suppressSwipeClickRef.current = false;
+        suppressSwipeClickTimerRef.current = null;
+      }, 450);
+    };
+
     if (!connected || navLayout !== 'side') {
       clearSidebarSwipe();
+      clearSuppressClick();
       return;
     }
 
     const startSwipe = (event: PointerEvent) => {
-      suppressSwipeClickRef.current = false;
+      clearSuppressClick();
       if (event.pointerType !== 'touch') return;
       clearSidebarSwipe();
       if (!event.isPrimary) return;
@@ -1303,6 +1325,7 @@ function OlivaDiceShell({
         y: event.clientY,
         open,
         mobile,
+        backdropTap: open && mobile && Boolean(target.closest('#od-sidebar-backdrop')),
         width: 0,
         time: event.timeStamp,
         lastTime: event.timeStamp,
@@ -1333,7 +1356,7 @@ function OlivaDiceShell({
         } catch {
           /* Ignore if pointer capture is unavailable in the host frame. */
         }
-        suppressSwipeClickRef.current = true;
+        armSuppressClick();
       }
       if (distance !== swipe.distance) {
         swipe.forward = distance > swipe.distance;
@@ -1346,11 +1369,26 @@ function OlivaDiceShell({
       shell.setAttribute('data-sidebar-swiping', 'true');
     };
 
+    const preventSwipeScroll = (event: TouchEvent) => {
+      if (sidebarSwipeRef.current?.progress !== null && event.cancelable) {
+        event.preventDefault();
+      }
+    };
+
     const endSwipe = (event: PointerEvent) => {
       const swipe = sidebarSwipeRef.current;
       if (swipe?.id !== event.pointerId) return;
       if (swipe.progress === null) {
+        const isBackdropTap =
+          swipe.backdropTap &&
+          Math.hypot(event.clientX - swipe.x, event.clientY - swipe.y) < 10 &&
+          event.target instanceof Element &&
+          Boolean(event.target.closest('#od-sidebar-backdrop'));
         clearSidebarSwipe();
+        if (isBackdropTap) {
+          armSuppressClick();
+          setDrawerOpen(false);
+        }
         return;
       }
       const distance = (swipe.open ? -1 : 1) * (event.clientX - swipe.x);
@@ -1364,6 +1402,7 @@ function OlivaDiceShell({
         event.timeStamp - swipe.lastTime <= 80 &&
         distance >= (event.timeStamp - swipe.time) * 0.45;
       const nextOpen = distance >= threshold || flick ? !swipe.open : swipe.open;
+      armSuppressClick();
       if (swipe.mobile) {
         setDrawerOpen(nextOpen, false);
       } else {
@@ -1377,21 +1416,24 @@ function OlivaDiceShell({
 
     const suppressClick = (event: MouseEvent) => {
       if (!suppressSwipeClickRef.current || !event.isTrusted || event.detail === 0) return;
-      suppressSwipeClickRef.current = false;
+      clearSuppressClick();
       event.preventDefault();
       event.stopImmediatePropagation();
     };
 
     document.addEventListener('pointerdown', startSwipe, { passive: true });
     document.addEventListener('pointermove', moveSwipe, { passive: true });
+    document.addEventListener('touchmove', preventSwipeScroll, { passive: false });
     document.addEventListener('pointerup', endSwipe, { passive: true });
     document.addEventListener('pointercancel', cancelSwipe, { passive: true });
     document.addEventListener('click', suppressClick, true);
     window.addEventListener('resize', clearSidebarSwipe);
     return () => {
       clearSidebarSwipe();
+      clearSuppressClick();
       document.removeEventListener('pointerdown', startSwipe);
       document.removeEventListener('pointermove', moveSwipe);
+      document.removeEventListener('touchmove', preventSwipeScroll);
       document.removeEventListener('pointerup', endSwipe);
       document.removeEventListener('pointercancel', cancelSwipe);
       document.removeEventListener('click', suppressClick, true);
