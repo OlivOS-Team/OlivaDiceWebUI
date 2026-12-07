@@ -1205,7 +1205,7 @@ function OlivaDiceShell({
   React.useLayoutEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
     const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-    if (meta) meta.content = theme === 'dark' ? '#191b1f' : '#f5f6f8';
+    if (meta) meta.content = theme === 'dark' ? '#191b1f' : '#f2f4f7';
     if (standalone) {
       document.documentElement.style.colorScheme = theme;
       writePreference('theme', theme);
