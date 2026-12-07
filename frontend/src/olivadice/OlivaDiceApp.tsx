@@ -232,6 +232,12 @@ function BrandMark({ compact = false, onClick }: { compact?: boolean; onClick?: 
   return <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">{body}</div>;
 }
 
+const COLOR_SCHEME_DARK_QUERY = '(prefers-color-scheme: dark)';
+const readSystemTheme = (): Theme =>
+  typeof window !== 'undefined' && window.matchMedia?.(COLOR_SCHEME_DARK_QUERY).matches
+    ? 'dark'
+    : 'light';
+
 const SIDEBAR_MOBILE_QUERY = '(max-width: 1023.98px)';
 const SIDEBAR_SWIPE_OPEN_DISTANCE = 44;
 const SIDEBAR_SWIPE_CLOSE_DISTANCE = 36;
@@ -926,11 +932,7 @@ function OlivaDiceShell({
     readPreference('layout', ['top', 'side'], standalone ? 'side' : 'top'),
   );
   const [theme, setTheme] = React.useState<Theme>(() =>
-    readPreference(
-      'theme',
-      ['light', 'dark'],
-      window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
-    ),
+    standalone ? readPreference('theme', ['light', 'dark'], readSystemTheme()) : readSystemTheme(),
   );
   const [menuOpen, setMenuOpen] = React.useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = React.useState(
@@ -1193,11 +1195,29 @@ function OlivaDiceShell({
   );
 
   React.useEffect(() => {
+    if (standalone) return;
+    const query = window.matchMedia?.(COLOR_SCHEME_DARK_QUERY);
+    if (!query) return;
+    const sync = () => setTheme(query.matches ? 'dark' : 'light');
+    sync();
+    if (typeof query.addEventListener === 'function') {
+      query.addEventListener('change', sync);
+      return () => query.removeEventListener('change', sync);
+    }
+    query.addListener(sync);
+    return () => query.removeListener(sync);
+  }, []);
+
+  React.useLayoutEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
-    document.documentElement.style.colorScheme = theme;
     const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-    if (meta) meta.content = theme === 'dark' ? '#0d1117' : '#eff2f6';
-    writePreference('theme', theme);
+    if (meta) meta.content = theme === 'dark' ? '#0d1117' : '#eff7fc';
+    if (standalone) {
+      document.documentElement.style.colorScheme = theme;
+      writePreference('theme', theme);
+    } else {
+      document.documentElement.style.removeProperty('color-scheme');
+    }
   }, [theme]);
 
   React.useEffect(() => {
@@ -1497,7 +1517,7 @@ function OlivaDiceShell({
   const iconBtnClass =
     'h-8 w-7 rounded-sm border border-transparent hover:border-border sm:h-9 sm:w-9';
 
-  const themeToggle = (
+  const themeToggle = standalone ? (
     <Button
       type="button"
       size="icon"
@@ -1509,7 +1529,7 @@ function OlivaDiceShell({
     >
       {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
     </Button>
-  );
+  ) : null;
 
   if (!connected) {
     return (
