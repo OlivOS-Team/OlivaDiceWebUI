@@ -1,0 +1,55 @@
+{
+  "$schema": "https://plugin.olivos.run/api/v1/feed/schemas/plugin-manifest.schema.json",
+  "schema_version": 1,
+  "namespace": "OlivaDiceWebUI",
+  "summary": "接入 OlivOS WebUI 的青果骰管理页面，提供可视化配置与管理功能。",
+  "description": "接入 OlivOS WebUI 的青果骰管理页面。",
+  "category": "webui",
+  "tags": ["olivadice", "webui", "official"],
+  "license": "AGPL-3.0-only",
+  "homepage": "https://github.com/OlivOS-Team/OlivaDiceWebUI",
+  "repository": "https://github.com/OlivOS-Team/OlivaDiceWebUI",
+  "docs": "https://github.com/OlivOS-Team/OlivaDiceWebUI#readme",
+  "issues": "https://github.com/OlivOS-Team/OlivaDiceWebUI/issues",
+  "maintainers": [
+    {
+      "name": "OlivOS-Team",
+      "github": "OlivOS-Team",
+      "url": "https://github.com/OlivOS-Team"
+    }
+  ],
+  "compatibility": {
+    "min_olivos_svn": 190
+  },
+  "dependencies": {
+    "plugins": [
+      {
+        "namespace": "OlivaDiceCore",
+        "reason": "依赖青果核心的数据与服务接口"
+      },
+      {
+        "namespace": "OlivaDiceMaster",
+        "reason": "提供骰主管理与模块管理页面"
+      },
+      {
+        "namespace": "OlivaDiceOdyssey",
+        "reason": "提供高阶功能配套页面"
+      }
+    ],
+    "optional_plugins": [],
+    "conflicts": [],
+    "python": [
+      {
+        "package": "requests",
+        "import_name": "requests",
+        "optional": false,
+        "builtin_expected": true,
+        "reason": "牌堆管理与网络请求"
+      }
+    ]
+  },
+  "release": {
+    "asset_name": "OlivaDiceWebUI.opk",
+    "tag_pattern": "^v?[0-9]+\\.[0-9]+\\.[0-9]+$"
+  }
+}
