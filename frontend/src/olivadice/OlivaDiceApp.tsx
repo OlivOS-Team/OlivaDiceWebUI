@@ -193,43 +193,44 @@ const LogoMark = ({ className = 'h-7 w-7' }: { className?: string }) => (
   />
 );
 
-function BrandMark({ compact = false, onClick }: { compact?: boolean; onClick?: () => void }) {
+function BrandMark({
+  compact = false,
+  tabIndex,
+  onClick,
+}: {
+  compact?: boolean;
+  tabIndex?: number;
+  onClick?: () => void;
+}) {
   const { t } = useI18n();
-  const body = (
-    <>
-      <LogoMark className={compact ? 'h-6 w-6 sm:h-7 sm:w-7' : 'h-7 w-7'} />
-      <span className="flex min-w-0 items-center gap-1.5">
-        <span
-          className={cn(
-            'truncate font-semibold tracking-tight text-brand-500',
-            compact ? 'text-[13px] sm:text-sm' : 'text-sm',
-          )}
-        >
-          {t('app.name')}
-        </span>
-        <span className="shrink-0 rounded-sm border border-brand-500/35 bg-brand-500/10 px-1.5 py-[2px] font-mono text-[10px] font-semibold uppercase leading-none tracking-wider text-brand-500">
-          WebUI
-        </span>
-      </span>
-    </>
-  );
+  const logo = <LogoMark className={compact ? 'h-7 w-7' : 'h-7 w-7 sm:h-8 sm:w-8'} />;
 
   if (onClick) {
     return (
       <button
         type="button"
+        tabIndex={tabIndex}
+        aria-label={t('app.name')}
+        title={t('app.name')}
         onClick={onClick}
         className={
-          'flex min-w-0 items-center gap-1.5 rounded-sm text-left transition-opacity ' +
+          'flex shrink-0 items-center justify-center rounded-sm transition-opacity ' +
           'hover:opacity-85 focus-visible:outline-none focus-visible:ring-1 ' +
-          'focus-visible:ring-ring sm:gap-2'
+          'focus-visible:ring-ring'
         }
       >
-        {body}
+        {logo}
       </button>
     );
   }
-  return <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">{body}</div>;
+  return (
+    <div
+      aria-label={t('app.name')}
+      className="flex shrink-0 items-center justify-center"
+    >
+      {logo}
+    </div>
+  );
 }
 
 const COLOR_SCHEME_DARK_QUERY = '(prefers-color-scheme: dark)';
@@ -251,6 +252,7 @@ type SidebarSwipeState = {
   y: number;
   open: boolean;
   mobile: boolean;
+  backdropTap: boolean;
   width: number;
   time: number;
   lastTime: number;
@@ -955,6 +957,7 @@ function OlivaDiceShell({
   const sidebarReturnFocusRef = React.useRef<HTMLElement | null>(null);
   const sidebarSwipeRef = React.useRef<SidebarSwipeState | null>(null);
   const suppressSwipeClickRef = React.useRef(false);
+  const suppressSwipeClickTimerRef = React.useRef<number | null>(null);
   const menuOpenRef = React.useRef(menuOpen);
   const sidebarCollapsedRef = React.useRef(sidebarCollapsed);
   const isNarrowRef = React.useRef(isNarrow);
@@ -1205,7 +1208,7 @@ function OlivaDiceShell({
   React.useLayoutEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
     const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-    if (meta) meta.content = theme === 'dark' ? '#191b1f' : '#f5f6f8';
+    if (meta) meta.content = theme === 'dark' ? '#191b1f' : '#f2f4f7';
     if (standalone) {
       document.documentElement.style.colorScheme = theme;
       writePreference('theme', theme);
@@ -1255,13 +1258,33 @@ function OlivaDiceShell({
   }, [menuOpen, setDrawerOpen]);
 
   React.useEffect(() => {
+    const clearSuppressClick = () => {
+      suppressSwipeClickRef.current = false;
+      if (suppressSwipeClickTimerRef.current !== null) {
+        window.clearTimeout(suppressSwipeClickTimerRef.current);
+        suppressSwipeClickTimerRef.current = null;
+      }
+    };
+
+    const armSuppressClick = () => {
+      suppressSwipeClickRef.current = true;
+      if (suppressSwipeClickTimerRef.current !== null) {
+        window.clearTimeout(suppressSwipeClickTimerRef.current);
+      }
+      suppressSwipeClickTimerRef.current = window.setTimeout(() => {
+        suppressSwipeClickRef.current = false;
+        suppressSwipeClickTimerRef.current = null;
+      }, 450);
+    };
+
     if (!connected || navLayout !== 'side') {
       clearSidebarSwipe();
+      clearSuppressClick();
       return;
     }
 
     const startSwipe = (event: PointerEvent) => {
-      suppressSwipeClickRef.current = false;
+      clearSuppressClick();
       if (event.pointerType !== 'touch') return;
       clearSidebarSwipe();
       if (!event.isPrimary) return;
@@ -1302,6 +1325,7 @@ function OlivaDiceShell({
         y: event.clientY,
         open,
         mobile,
+        backdropTap: open && mobile && Boolean(target.closest('#od-sidebar-backdrop')),
         width: 0,
         time: event.timeStamp,
         lastTime: event.timeStamp,
@@ -1326,13 +1350,13 @@ function OlivaDiceShell({
           return;
         }
         if (distance < 8 || distance < dy * 1.15) return;
-        swipe.width = sidebarRef.current?.getBoundingClientRect().width || 240;
+        swipe.width = sidebarRef.current?.getBoundingClientRect().width || 184;
         try {
           shell.setPointerCapture(event.pointerId);
         } catch {
           /* Ignore if pointer capture is unavailable in the host frame. */
         }
-        suppressSwipeClickRef.current = true;
+        armSuppressClick();
       }
       if (distance !== swipe.distance) {
         swipe.forward = distance > swipe.distance;
@@ -1345,11 +1369,26 @@ function OlivaDiceShell({
       shell.setAttribute('data-sidebar-swiping', 'true');
     };
 
+    const preventSwipeScroll = (event: TouchEvent) => {
+      if (sidebarSwipeRef.current?.progress !== null && event.cancelable) {
+        event.preventDefault();
+      }
+    };
+
     const endSwipe = (event: PointerEvent) => {
       const swipe = sidebarSwipeRef.current;
       if (swipe?.id !== event.pointerId) return;
       if (swipe.progress === null) {
+        const isBackdropTap =
+          swipe.backdropTap &&
+          Math.hypot(event.clientX - swipe.x, event.clientY - swipe.y) < 10 &&
+          event.target instanceof Element &&
+          Boolean(event.target.closest('#od-sidebar-backdrop'));
         clearSidebarSwipe();
+        if (isBackdropTap) {
+          armSuppressClick();
+          setDrawerOpen(false);
+        }
         return;
       }
       const distance = (swipe.open ? -1 : 1) * (event.clientX - swipe.x);
@@ -1363,6 +1402,7 @@ function OlivaDiceShell({
         event.timeStamp - swipe.lastTime <= 80 &&
         distance >= (event.timeStamp - swipe.time) * 0.45;
       const nextOpen = distance >= threshold || flick ? !swipe.open : swipe.open;
+      armSuppressClick();
       if (swipe.mobile) {
         setDrawerOpen(nextOpen, false);
       } else {
@@ -1376,21 +1416,24 @@ function OlivaDiceShell({
 
     const suppressClick = (event: MouseEvent) => {
       if (!suppressSwipeClickRef.current || !event.isTrusted || event.detail === 0) return;
-      suppressSwipeClickRef.current = false;
+      clearSuppressClick();
       event.preventDefault();
       event.stopImmediatePropagation();
     };
 
     document.addEventListener('pointerdown', startSwipe, { passive: true });
     document.addEventListener('pointermove', moveSwipe, { passive: true });
+    document.addEventListener('touchmove', preventSwipeScroll, { passive: false });
     document.addEventListener('pointerup', endSwipe, { passive: true });
     document.addEventListener('pointercancel', cancelSwipe, { passive: true });
     document.addEventListener('click', suppressClick, true);
     window.addEventListener('resize', clearSidebarSwipe);
     return () => {
       clearSidebarSwipe();
+      clearSuppressClick();
       document.removeEventListener('pointerdown', startSwipe);
       document.removeEventListener('pointermove', moveSwipe);
+      document.removeEventListener('touchmove', preventSwipeScroll);
       document.removeEventListener('pointerup', endSwipe);
       document.removeEventListener('pointercancel', cancelSwipe);
       document.removeEventListener('click', suppressClick, true);
@@ -1753,106 +1796,112 @@ function OlivaDiceShell({
         </div>
         {accountSelect(true)}
       </div>
-      {view === 'dashboard' && (
-        <Dashboard
-          token={token}
-          bot={bot}
-          accounts={accounts}
-          navigate={navigate}
-          selectBot={selectBot}
-          notify={pageNotify.dashboard}
-        />
-      )}
-      {view === 'accounts' && (
-        <AccountsPage
-          token={token}
-          bot={bot}
-          accounts={accounts}
-          selectBot={selectBot}
-          notify={pageNotify.accounts}
-        />
-      )}
-      {view === 'settings' && (
-        <SettingsPage
-          token={token}
-          bot={bot}
-          notify={pageNotify.settings}
-        />
-      )}
-      {view === 'replies' &&
-        (bot === 'unity' ? (
-          <SelectAccount
-            accounts={accounts}
-            selectBot={selectBot}
-          />
-        ) : (
-          <RepliesPage
-            key={bot}
+      <div
+        key={view}
+        className="od-page-enter"
+      >
+        {view === 'dashboard' && (
+          <Dashboard
             token={token}
             bot={bot}
-            notify={pageNotify.replies}
-            onDirtyChange={onDirtyChange}
-          />
-        ))}
-      {view === 'chance-custom' && (
-        <ChanceCustomPage
-          token={token}
-          bot={bot}
-          notify={pageNotify['chance-custom']}
-          onDirtyChange={onDirtyChange}
-        />
-      )}
-      {view === 'help' &&
-        (bot === 'unity' ? (
-          <SelectAccount
             accounts={accounts}
+            navigate={navigate}
             selectBot={selectBot}
+            notify={pageNotify.dashboard}
           />
-        ) : (
-          <HelpPage
+        )}
+        {view === 'accounts' && (
+          <AccountsPage
             token={token}
             bot={bot}
-            notify={pageNotify.help}
-            onDirtyChange={onDirtyChange}
-            masterHash={slaveMaster}
-            pageOnlyMaster={pageOnlyMaster}
-            returnAccountLabel={
-              helpAnchorAccount ? translateAccountLabel(helpAnchorAccount) : helpAnchorSlave
-            }
+            accounts={accounts}
+            selectBot={selectBot}
+            notify={pageNotify.accounts}
           />
-        ))}
-      {view === 'censor' && (
-        <CensorPage
-          token={token}
-          bot={bot}
-          notify={pageNotify.censor}
-        />
-      )}
-      {view === 'decks' && (
-        <DecksPage
-          token={token}
-          bot={bot}
-          notify={pageNotify.decks}
-        />
-      )}
-      {view === 'backup' && (
-        <BackupPage
-          token={token}
-          notify={pageNotify.backup}
-          onDirtyChange={onDirtyChange}
-        />
-      )}
-      {standalone && view === 'server' && (
-        <ServerPage
-          token={token}
-          notify={pageNotify.server}
-          onDirtyChange={onDirtyChange}
-        />
-      )}
+        )}
+        {view === 'settings' && (
+          <SettingsPage
+            token={token}
+            bot={bot}
+            notify={pageNotify.settings}
+          />
+        )}
+        {view === 'replies' &&
+          (bot === 'unity' ? (
+            <SelectAccount
+              accounts={accounts}
+              selectBot={selectBot}
+            />
+          ) : (
+            <RepliesPage
+              key={bot}
+              token={token}
+              bot={bot}
+              notify={pageNotify.replies}
+              onDirtyChange={onDirtyChange}
+            />
+          ))}
+        {view === 'chance-custom' && (
+          <ChanceCustomPage
+            token={token}
+            bot={bot}
+            notify={pageNotify['chance-custom']}
+            onDirtyChange={onDirtyChange}
+          />
+        )}
+        {view === 'help' &&
+          (bot === 'unity' ? (
+            <SelectAccount
+              accounts={accounts}
+              selectBot={selectBot}
+            />
+          ) : (
+            <HelpPage
+              token={token}
+              bot={bot}
+              notify={pageNotify.help}
+              onDirtyChange={onDirtyChange}
+              masterHash={slaveMaster}
+              pageOnlyMaster={pageOnlyMaster}
+              returnAccountLabel={
+                helpAnchorAccount ? translateAccountLabel(helpAnchorAccount) : helpAnchorSlave
+              }
+            />
+          ))}
+        {view === 'censor' && (
+          <CensorPage
+            token={token}
+            bot={bot}
+            notify={pageNotify.censor}
+          />
+        )}
+        {view === 'decks' && (
+          <DecksPage
+            token={token}
+            bot={bot}
+            notify={pageNotify.decks}
+          />
+        )}
+        {view === 'backup' && (
+          <BackupPage
+            token={token}
+            notify={pageNotify.backup}
+            onDirtyChange={onDirtyChange}
+          />
+        )}
+        {standalone && view === 'server' && (
+          <ServerPage
+            token={token}
+            notify={pageNotify.server}
+            onDirtyChange={onDirtyChange}
+          />
+        )}
+      </div>
     </main>
   );
 
-  const sidebarExpanded = isNarrow ? menuOpen : !sidebarCollapsed;
+  const isSide = navLayout === 'side';
+  const sidebarExpanded = isSide && (isNarrow ? menuOpen : !sidebarCollapsed);
   const sidebarToggleLabel = isNarrow
     ? menuOpen
       ? t('shell.menu.close')
@@ -1860,112 +1909,122 @@ function OlivaDiceShell({
     : sidebarCollapsed
       ? t('shell.sidebar.expand')
       : t('shell.sidebar.collapse');
+  const headerBrandVisible = !isSide || isNarrow || sidebarCollapsed;
+  const headerSlashVisible = isSide && (isNarrow || sidebarCollapsed);
 
   return (
     <div
       id="od-shell"
       ref={shellRef}
       data-nav-layout={navLayout}
-      data-sidebar-open={String(navLayout === 'side' && menuOpen)}
-      data-sidebar-collapsed={String(navLayout === 'side' && sidebarCollapsed)}
+      data-sidebar-open={String(isSide && menuOpen)}
+      data-sidebar-collapsed={String(isSide && sidebarCollapsed)}
       className="min-h-screen bg-background text-foreground"
     >
-      {navLayout === 'side' ? (
-        <>
-          <div
-            id="od-sidebar-backdrop"
-            aria-hidden="true"
-            className="fixed inset-0 z-30 bg-black/55"
-            onClick={() => setDrawerOpen(false)}
+      <div
+        id="od-sidebar-backdrop"
+        aria-hidden="true"
+        className="fixed inset-0 z-30 bg-black/55"
+        onClick={() => setDrawerOpen(false)}
+      />
+      <aside
+        id="od-sidebar"
+        ref={sidebarRef}
+        aria-hidden={!sidebarExpanded ? 'true' : undefined}
+        className="fixed inset-y-0 left-0 z-40 flex w-[11.5rem] max-w-[85vw] flex-col border-r border-border bg-card"
+      >
+        <div className="flex h-12 items-center gap-2 border-b border-border px-3">
+          <BrandMark
+            compact
+            tabIndex={sidebarExpanded ? 0 : -1}
+            onClick={() => void navigate('dashboard')}
           />
-          <aside
-            id="od-sidebar"
-            ref={sidebarRef}
-            aria-hidden={!sidebarExpanded ? 'true' : undefined}
-            className="fixed inset-y-0 left-0 z-40 flex w-60 max-w-[85vw] flex-col border-r border-border bg-card"
+          <button
+            ref={sidebarCloseRef}
+            type="button"
+            tabIndex={sidebarExpanded ? 0 : -1}
+            className={
+              'ml-auto flex h-8 w-8 items-center justify-center rounded-sm ' +
+              'text-muted-foreground transition-colors hover:bg-accent ' +
+              'hover:text-foreground lg:hidden'
+            }
+            aria-label={t('shell.menu.close')}
+            onClick={() => setDrawerOpen(false)}
           >
-            <div className="flex h-12 items-center gap-2 border-b border-border px-3">
-              <BrandMark
-                compact
-                onClick={() => void navigate('dashboard')}
-              />
-              <button
-                ref={sidebarCloseRef}
-                type="button"
-                className={
-                  'ml-auto flex h-8 w-8 items-center justify-center rounded-sm ' +
-                  'text-muted-foreground transition-colors hover:bg-accent ' +
-                  'hover:text-foreground lg:hidden'
-                }
-                aria-label={t('shell.menu.close')}
-                onClick={() => setDrawerOpen(false)}
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <nav
+          id="od-sidebar-nav"
+          className="flex-1 space-y-5 overflow-y-auto px-2 py-4"
+        >
+          {nav.map(group => (
+            <div key={group.headingKey}>
+              <div className="mb-1.5 px-2 font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+                {t(group.headingKey)}
+              </div>
+              <div className="space-y-0.5">
+                {group.items.map(({ id, icon: Icon }) => {
+                  const active = view === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      tabIndex={sidebarExpanded ? 0 : -1}
+                      aria-current={active ? 'page' : undefined}
+                      onClick={() => void navigate(id)}
+                      className={cn(
+                        'flex w-full items-center gap-2.5 rounded-sm px-2.5 py-2 ' +
+                          'text-left text-sm transition-colors',
+                        active
+                          ? 'bg-primary font-medium text-primary-foreground'
+                          : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
+                      )}
+                    >
+                      <Icon
+                        className={cn('h-4 w-4 shrink-0', active && 'text-primary-foreground')}
+                      />
+                      <span className="truncate">{labels[id]}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </nav>
+        <div className="flex items-center gap-1.5 border-t border-border bg-bar px-3 py-2 font-mono text-[11px] text-muted-foreground">
+          <span
+            aria-hidden="true"
+            className="h-2 w-2 shrink-0 rounded-full"
+            style={{ backgroundColor: 'hsl(var(--status-success))' }}
+          />
+          <span className="truncate">{t('shell.status.connected')}</span>
+          {version && (
+            <span className="ml-auto shrink-0 tabular-nums text-foreground/80">v{version}</span>
+          )}
+        </div>
+      </aside>
+      <div
+        id="od-shell-content"
+        className="min-w-0"
+      >
+        <header
+          id="od-shell-header"
+          className="sticky top-0 z-20 border-b border-border bg-card"
+        >
+          <div className="flex h-12 items-center justify-between gap-2 px-3 md:px-6">
+            <div className="flex min-w-0 items-center">
+              <div
+                className="od-header-slot od-header-menu-slot"
+                data-visible={String(isSide)}
+                aria-hidden={!isSide ? 'true' : undefined}
               >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <nav
-              id="od-sidebar-nav"
-              className="flex-1 space-y-5 overflow-y-auto px-2 py-4"
-            >
-              {nav.map(group => (
-                <div key={group.headingKey}>
-                  <div className="mb-1.5 px-2 font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-                    {t(group.headingKey)}
-                  </div>
-                  <div className="space-y-0.5">
-                    {group.items.map(({ id, icon: Icon }) => {
-                      const active = view === id;
-                      return (
-                        <button
-                          key={id}
-                          type="button"
-                          aria-current={active ? 'page' : undefined}
-                          onClick={() => void navigate(id)}
-                          className={cn(
-                            'flex w-full items-center gap-2.5 rounded-sm px-2.5 py-2 ' +
-                              'text-left text-sm transition-colors',
-                            active
-                              ? 'bg-primary font-medium text-primary-foreground'
-                              : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
-                          )}
-                        >
-                          <Icon
-                            className={cn('h-4 w-4 shrink-0', active && 'text-primary-foreground')}
-                          />
-                          <span className="truncate">{labels[id]}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-            </nav>
-            <div className="flex items-center gap-2 border-t border-border bg-bar px-3.5 py-2 font-mono text-xs text-muted-foreground">
-              <span
-                aria-hidden="true"
-                className="h-2 w-2 shrink-0 rounded-full"
-                style={{ backgroundColor: 'hsl(var(--status-success))' }}
-              />
-              <span className="truncate">{t('shell.status.connected')}</span>
-              {version && (
-                <span className="ml-auto shrink-0 tabular-nums text-foreground/80">v{version}</span>
-              )}
-            </div>
-          </aside>
-          <div
-            id="od-shell-content"
-            className="min-w-0"
-          >
-            <header
-              id="od-shell-header"
-              className="sticky top-0 z-20 flex h-12 items-center justify-between gap-2 border-b border-border bg-card px-3 md:px-6"
-            >
-              <div className="flex min-w-0 items-center gap-2">
                 <Button
                   ref={sidebarToggleRef}
                   type="button"
                   size="icon"
                   variant="ghost"
+                  tabIndex={isSide ? 0 : -1}
                   title={sidebarToggleLabel}
                   aria-label={sidebarToggleLabel}
                   aria-expanded={sidebarExpanded}
@@ -1974,77 +2033,84 @@ function OlivaDiceShell({
                 >
                   <Menu className="h-4 w-4" />
                 </Button>
-                <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground sm:text-sm">
-                  {(isNarrow || sidebarCollapsed) && (
-                    <span className="hidden shrink-0 items-center gap-2 sm:inline-flex">
-                      <BrandMark
-                        compact
-                        onClick={() => void navigate('dashboard')}
-                      />
-                      <span
-                        aria-hidden="true"
-                        className="font-mono text-muted-foreground/50"
-                      >
-                        /
-                      </span>
-                    </span>
-                  )}
-                  <span className="truncate font-semibold text-foreground">{labels[view]}</span>
-                </div>
               </div>
-              {controls()}
-            </header>
-            {page}
-          </div>
-        </>
-      ) : (
-        <>
-          <header className="sticky top-0 z-20 border-b border-border bg-card">
-            <div className="flex h-12 items-center justify-between gap-1.5 px-3 md:px-6">
-              <BrandMark
-                compact
-                onClick={() => void navigate('dashboard')}
-              />
-              {controls()}
+              <div
+                className="od-header-slot od-header-brand-slot"
+                data-visible={String(headerBrandVisible)}
+                aria-hidden={!headerBrandVisible ? 'true' : undefined}
+              >
+                <BrandMark
+                  compact
+                  tabIndex={headerBrandVisible ? 0 : -1}
+                  onClick={() => void navigate('dashboard')}
+                />
+              </div>
+              <div
+                className="od-header-slot od-header-slash-slot"
+                data-visible={String(headerSlashVisible)}
+                aria-hidden="true"
+              >
+                <span className="w-2.5 text-center font-mono text-xs text-muted-foreground/50 sm:text-sm">
+                  /
+                </span>
+              </div>
+              <div
+                className="od-header-title-slot"
+                data-visible={String(isSide)}
+                aria-hidden={!isSide ? 'true' : undefined}
+              >
+                <span className="min-w-0 overflow-hidden truncate text-xs font-semibold text-foreground sm:text-sm">
+                  {labels[view]}
+                </span>
+              </div>
             </div>
-            <nav
-              ref={topNavRef}
-              className="flex overflow-x-auto overflow-y-hidden scroll-smooth border-t border-border bg-bar/50 px-2 md:px-6"
-            >
-              {nav
-                .flatMap(group => group.items)
-                .map(({ id, icon: Icon }) => {
-                  const active = view === id;
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      data-active={active ? 'true' : undefined}
-                      aria-current={active ? 'page' : undefined}
-                      onClick={() => void navigate(id)}
-                      className={cn(
-                        'flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 ' +
-                          'px-3 py-2 text-xs transition-colors sm:text-sm',
-                        active
-                          ? 'border-b-primary bg-card font-medium text-accent-foreground'
-                          : 'border-b-transparent text-muted-foreground hover:bg-accent/55 hover:text-foreground',
-                      )}
-                    >
-                      <Icon
+            {controls()}
+          </div>
+          <div
+            id="od-topnav-wrap"
+            aria-hidden={isSide ? 'true' : undefined}
+          >
+            <div className="min-h-0 overflow-hidden">
+              <nav
+                ref={topNavRef}
+                className="flex items-stretch divide-x divide-border/80 overflow-x-auto overflow-y-hidden scroll-smooth border-t border-border bg-bar/50 px-2 md:px-6"
+              >
+                {nav
+                  .flatMap(group => group.items)
+                  .map(({ id, icon: Icon }) => {
+                    const active = view === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        tabIndex={isSide ? -1 : 0}
+                        data-active={active ? 'true' : undefined}
+                        aria-current={active ? 'page' : undefined}
+                        onClick={() => void navigate(id)}
                         className={cn(
-                          'h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4',
-                          active && 'text-primary',
+                          'flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 ' +
+                            'px-3 py-2 text-xs transition-colors sm:text-sm',
+                          active
+                            ? 'border-b-primary bg-card font-medium text-accent-foreground'
+                            : 'border-b-transparent text-muted-foreground hover:bg-accent/55 hover:text-foreground',
                         )}
-                      />
-                      <span>{labels[id]}</span>
-                    </button>
-                  );
-                })}
-            </nav>
-          </header>
-          {page}
-        </>
-      )}
+                      >
+                        <Icon
+                          className={cn(
+                            'h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4',
+                            active && 'text-primary',
+                          )}
+                        />
+                        <span>{labels[id]}</span>
+                      </button>
+                    );
+                  })}
+              </nav>
+            </div>
+          </div>
+        </header>
+        {page}
+      </div>
     </div>
   );
 }

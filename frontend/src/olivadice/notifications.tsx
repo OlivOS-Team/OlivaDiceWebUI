@@ -46,27 +46,11 @@ const VALID_KINDS: ReadonlySet<string> = new Set<NotifyKind>([
   'error',
 ]);
 
-const STATUS_BADGE_STYLE: Record<NotifyKind, React.CSSProperties> = {
-  info: {
-    color: 'hsl(var(--status-info))',
-    backgroundColor: 'hsl(var(--status-info) / 0.12)',
-    borderColor: 'hsl(var(--status-info) / 0.35)',
-  },
-  success: {
-    color: 'hsl(var(--status-success))',
-    backgroundColor: 'hsl(var(--status-success) / 0.12)',
-    borderColor: 'hsl(var(--status-success) / 0.35)',
-  },
-  warning: {
-    color: 'hsl(var(--status-warning))',
-    backgroundColor: 'hsl(var(--status-warning) / 0.12)',
-    borderColor: 'hsl(var(--status-warning) / 0.35)',
-  },
-  error: {
-    color: 'hsl(var(--status-error))',
-    backgroundColor: 'hsl(var(--status-error) / 0.12)',
-    borderColor: 'hsl(var(--status-error) / 0.35)',
-  },
+const STATUS_COLOR: Record<NotifyKind, string> = {
+  info: 'hsl(var(--status-info))',
+  success: 'hsl(var(--status-success))',
+  warning: 'hsl(var(--status-warning))',
+  error: 'hsl(var(--status-error))',
 };
 
 const STATUS_BORDER: Record<NotifyKind, string> = {
@@ -253,7 +237,7 @@ function ToastItem({
   };
 
   const borderColor = STATUS_BORDER[toast.kind];
-  const badgeStyle = STATUS_BADGE_STYLE[toast.kind];
+  const statusColor = STATUS_COLOR[toast.kind];
 
   return (
     <div
@@ -284,8 +268,8 @@ function ToastItem({
     >
       <div className="min-w-0 flex-1">
         <span
-          className="inline-block rounded-sm border px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none tracking-wide"
-          style={badgeStyle}
+          className="block font-mono text-[11px] font-semibold uppercase leading-none tracking-wider"
+          style={{ color: statusColor }}
         >
           {t(KIND_LABEL_KEY[toast.kind])}
         </span>
@@ -675,7 +659,7 @@ export function NotificationBell({ className }: { className?: string }) {
               </div>
             ) : (
               orderedEntries.map(entry => {
-                const badgeStyle = STATUS_BADGE_STYLE[entry.kind];
+                const statusColor = STATUS_COLOR[entry.kind];
                 const pageLabel = Object.prototype.hasOwnProperty.call(pageLabels, entry.page)
                   ? pageLabels[entry.page]
                   : '';
@@ -685,15 +669,15 @@ export function NotificationBell({ className }: { className?: string }) {
                     className="px-3 py-2.5"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-                      <div className="flex min-w-0 items-center gap-1.5">
+                      <div className="flex min-w-0 items-center gap-2">
                         <span
-                          className="inline-block rounded-sm border px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none tracking-wide"
-                          style={badgeStyle}
+                          className="shrink-0 font-mono text-[11px] font-semibold uppercase leading-none tracking-wider"
+                          style={{ color: statusColor }}
                         >
                           {t(KIND_LABEL_KEY[entry.kind])}
                         </span>
                         {pageLabel && (
-                          <span className="truncate rounded-sm border border-border bg-muted px-1.5 py-0.5 text-[10px] leading-none text-muted-foreground">
+                          <span className="truncate text-[11px] leading-none text-muted-foreground">
                             {pageLabel}
                           </span>
                         )}
