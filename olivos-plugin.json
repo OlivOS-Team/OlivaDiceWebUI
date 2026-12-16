@@ -5,7 +5,7 @@
   "summary": "接入 OlivOS WebUI 的青果骰管理页面，提供可视化配置与管理功能。",
   "description": "接入 OlivOS WebUI 的青果骰管理页面。",
   "category": "webui",
-  "tags": ["olivadice", "webui", "跑团与规则", "official"],
+  "tags": ["olivadice", "webui", "trpg", "official"],
   "license": "AGPL-3.0-only",
   "homepage": "https://github.com/OlivOS-Team/OlivaDiceWebUI",
   "repository": "https://github.com/OlivOS-Team/OlivaDiceWebUI",
