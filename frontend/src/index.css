@@ -408,6 +408,11 @@ body.od-sidebar-open {
   overflow: hidden;
 }
 
+/* Reserve the scrollbar gutter while the drawer locks scrolling, so content does not shift right. */
+html:has(body.od-sidebar-open) {
+  scrollbar-gutter: stable;
+}
+
 #od-sidebar,
 #od-sidebar-nav,
 #od-sidebar-backdrop,
