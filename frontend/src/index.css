@@ -402,6 +402,8 @@
    symmetric sidebar open/close animations and touch swipe gestures. */
 html:has(#od-shell[data-nav-layout='side']) {
   overscroll-behavior-x: contain;
+  /* Keep the gutter reserved regardless of overflow so locking scroll never changes layout width. */
+  scrollbar-gutter: stable;
 }
 
 body.od-sidebar-open {
