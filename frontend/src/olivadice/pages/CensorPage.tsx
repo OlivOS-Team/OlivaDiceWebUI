@@ -905,6 +905,7 @@ export function CensorPage({ token, bot, notify }: Props) {
 
       {editPresence.rendered && activeEditing && (
         <div
+          aria-hidden={editPresence.closing || undefined}
           className={cn(
             'fixed inset-0 z-[100] flex items-center justify-center bg-black/55 p-4',
             editPresence.closing ? 'od-dialog-backdrop-out' : 'od-dialog-backdrop-in',
@@ -942,6 +943,7 @@ export function CensorPage({ token, bot, notify }: Props) {
                 className="mt-3 min-h-[120px] font-mono text-base sm:text-sm"
                 value={editDraft}
                 maxLength={64}
+                readOnly={editPresence.closing}
                 autoFocus
                 onChange={event => setEditDraft(event.target.value)}
               />
@@ -951,14 +953,14 @@ export function CensorPage({ token, bot, notify }: Props) {
                 type="button"
                 variant="outline"
                 onClick={() => setEditing('')}
-                disabled={busy}
+                disabled={busy || editPresence.closing}
               >
                 {t('confirm.cancel')}
               </Button>
               <Button
                 type="button"
                 onClick={() => void saveEdit()}
-                disabled={busy || !editDraft.trim()}
+                disabled={busy || editPresence.closing || !editDraft.trim()}
               >
                 {t('action.save')}
               </Button>

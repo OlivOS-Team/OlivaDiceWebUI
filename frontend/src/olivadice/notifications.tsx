@@ -29,7 +29,7 @@ type NotificationContextValue = {
   entries: NotificationEntry[];
   unreadCount: number;
   markAllRead: () => void;
-  clearHistory: () => void;
+  clearHistory: (confirmedCutoff?: number) => void;
   clearToasts: () => void;
   pageLabels: Record<string, string>;
 };
@@ -442,7 +442,18 @@ export function NotificationProvider({
     setEntries(merged);
   }, []);
 
-  const clearHistory = React.useCallback(() => {
+  const clearHistory = React.useCallback((confirmedCutoff?: number) => {
+    const storedCutoff = readClearedAt();
+    if (confirmedCutoff !== undefined) {
+      const cutoff = Math.max(confirmedCutoff, clearedAtRef.current, storedCutoff);
+      const merged = mergeNotifications(readStoredNotifications(), entriesRef.current, cutoff);
+      clearedAtRef.current = cutoff;
+      entriesRef.current = merged;
+      writeClearedAt(cutoff);
+      writeNotificationsIfChanged(merged);
+      setEntries(merged);
+      return;
+    }
     const latestLocal = entriesRef.current.reduce((max, item) => Math.max(max, item.time), 0);
     const latestStored = readStoredNotifications().reduce(
       (max, item) => Math.max(max, item.time),
@@ -451,7 +462,7 @@ export function NotificationProvider({
     const cutoff = Math.max(
       Date.now(),
       clearedAtRef.current,
-      readClearedAt(),
+      storedCutoff,
       latestLocal,
       latestStored,
     );
@@ -639,15 +650,17 @@ export function NotificationBell({ className }: { className?: string }) {
         destructive: true,
       });
       if (!confirmed) return;
+      const latestLocal = entries.reduce((max, item) => Math.max(max, item.time), 0);
+      const confirmedCutoff = Math.max(Date.now(), latestLocal);
       if (prefersReducedMotion() || document.hidden) {
-        clearHistory();
+        clearHistory(confirmedCutoff);
         return;
       }
       setClearing(true);
       if (clearTimerRef.current !== null) window.clearTimeout(clearTimerRef.current);
       clearTimerRef.current = window.setTimeout(() => {
         clearTimerRef.current = null;
-        clearHistory();
+        clearHistory(confirmedCutoff);
         setClearing(false);
       }, 180);
     } finally {

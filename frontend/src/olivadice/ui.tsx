@@ -159,6 +159,7 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
       {children}
       {dialogPresence.rendered && activeRequest && (
         <div
+          aria-hidden={dialogPresence.closing || undefined}
           className={cn(
             'fixed inset-0 z-[100] flex items-center justify-center bg-black/55 p-4',
             dialogPresence.closing ? 'od-dialog-backdrop-out' : 'od-dialog-backdrop-in',
@@ -203,6 +204,7 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
                 ref={cancelBtnRef}
                 variant="outline"
                 autoFocus={Boolean(activeRequest.destructive)}
+                disabled={dialogPresence.closing}
                 onClick={() => close(false)}
               >
                 {t('confirm.cancel')}
@@ -211,6 +213,7 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
                 ref={confirmBtnRef}
                 variant={activeRequest.destructive ? 'destructive' : 'default'}
                 autoFocus={!activeRequest.destructive}
+                disabled={dialogPresence.closing}
                 onClick={() => close(true)}
               >
                 {activeRequest.confirmLabel || t('confirm.confirm')}
