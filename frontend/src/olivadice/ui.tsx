@@ -11,6 +11,44 @@ export type ConfirmFunction = (message: string, options?: ConfirmOptions) => Pro
 
 const ConfirmContext = React.createContext<ConfirmFunction | null>(null);
 
+export function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+  );
+}
+
+/**
+ * Keeps a popup or modal mounted briefly while its exit animation plays.
+ * Skips waiting when reduced motion is enabled or the tab is hidden.
+ */
+export function useAnimatedPresence(open: boolean, durationMs = 140) {
+  const [rendered, setRendered] = React.useState(open);
+  const [closing, setClosing] = React.useState(false);
+
+  React.useEffect(() => {
+    if (open) {
+      setRendered(true);
+      setClosing(false);
+      return;
+    }
+    if (!rendered) return;
+    if (prefersReducedMotion() || document.hidden || durationMs <= 0) {
+      setClosing(false);
+      setRendered(false);
+      return;
+    }
+    setClosing(true);
+    const timer = window.setTimeout(() => {
+      setClosing(false);
+      setRendered(false);
+    }, durationMs + 16);
+    return () => window.clearTimeout(timer);
+  }, [open, rendered, durationMs]);
+
+  return { rendered: open || rendered, closing: !open && closing };
+}
+
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), ' +
   'select:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -18,11 +56,19 @@ const FOCUSABLE_SELECTOR =
 export function ConfirmProvider({ children }: { children: React.ReactNode }) {
   const { t } = useI18n();
   const [request, setRequest] = React.useState<ConfirmRequest | null>(null);
+  const [displayRequest, setDisplayRequest] = React.useState<ConfirmRequest | null>(null);
   const requestRef = React.useRef<ConfirmRequest | null>(null);
   const dialogRef = React.useRef<HTMLDivElement>(null);
   const previousFocusRef = React.useRef<HTMLElement | null>(null);
   const cancelBtnRef = React.useRef<HTMLButtonElement>(null);
   const confirmBtnRef = React.useRef<HTMLButtonElement>(null);
+  const dialogPresence = useAnimatedPresence(Boolean(request), 140);
+
+  React.useEffect(() => {
+    if (request) setDisplayRequest(request);
+  }, [request]);
+
+  const activeRequest = request ?? (dialogPresence.rendered ? displayRequest : null);
 
   const confirm = React.useCallback<ConfirmFunction>(
     (message, options = {}) =>
@@ -111,11 +157,14 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
   return (
     <ConfirmContext.Provider value={confirm}>
       {children}
-      {request && (
+      {dialogPresence.rendered && activeRequest && (
         <div
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/55 p-4"
+          className={cn(
+            'fixed inset-0 z-[100] flex items-center justify-center bg-black/55 p-4',
+            dialogPresence.closing ? 'od-dialog-backdrop-out' : 'od-dialog-backdrop-in',
+          )}
           onPointerDown={event => {
-            if (event.target === event.currentTarget) close(false);
+            if (!dialogPresence.closing && event.target === event.currentTarget) close(false);
           }}
         >
           <div
@@ -124,20 +173,21 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
             aria-modal="true"
             aria-labelledby="confirm-title"
             aria-describedby="confirm-message"
-            className={
+            className={cn(
               'flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-lg ' +
-              'border border-border bg-card text-card-foreground'
-            }
+                'border border-border bg-card text-card-foreground',
+              dialogPresence.closing ? 'od-dialog-out' : 'od-dialog-in',
+            )}
           >
             <div className="border-b border-border bg-bar px-4 py-2.5">
               <h2
                 id="confirm-title"
                 className={cn(
                   'text-sm font-semibold tracking-tight',
-                  request.destructive ? 'text-destructive' : 'text-bar-foreground',
+                  activeRequest.destructive ? 'text-destructive' : 'text-bar-foreground',
                 )}
               >
-                {request.title || t('confirm.title')}
+                {activeRequest.title || t('confirm.title')}
               </h2>
             </div>
             <div className="overflow-y-auto p-4 sm:p-5">
@@ -145,25 +195,25 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
                 id="confirm-message"
                 className="break-words whitespace-pre-line text-sm leading-6 text-muted-foreground"
               >
-                {request.message}
+                {activeRequest.message}
               </p>
             </div>
             <div className="flex flex-wrap justify-end gap-2 border-t border-border bg-bar/50 px-4 py-3">
               <Button
                 ref={cancelBtnRef}
                 variant="outline"
-                autoFocus={Boolean(request.destructive)}
+                autoFocus={Boolean(activeRequest.destructive)}
                 onClick={() => close(false)}
               >
                 {t('confirm.cancel')}
               </Button>
               <Button
                 ref={confirmBtnRef}
-                variant={request.destructive ? 'destructive' : 'default'}
-                autoFocus={!request.destructive}
+                variant={activeRequest.destructive ? 'destructive' : 'default'}
+                autoFocus={!activeRequest.destructive}
                 onClick={() => close(true)}
               >
-                {request.confirmLabel || t('confirm.confirm')}
+                {activeRequest.confirmLabel || t('confirm.confirm')}
               </Button>
             </div>
           </div>
@@ -279,6 +329,7 @@ export function LanguageMenu({
 }) {
   const { lang, setLang, t } = useI18n();
   const [open, setOpen] = React.useState(false);
+  const menuPresence = useAnimatedPresence(open, 140);
   const rootRef = React.useRef<HTMLDivElement>(null);
   const triggerRef = React.useRef<HTMLButtonElement>(null);
 
@@ -328,13 +379,20 @@ export function LanguageMenu({
         <Globe className="h-3.5 w-3.5 shrink-0" />
         <span>{LANGUAGE_META[lang].short}</span>
       </button>
-      {open && (
+      {menuPresence.rendered && (
         <div
           role="menu"
           aria-label={t('shell.lang.label')}
           className={cn(
             'z-50 min-w-[9rem] max-w-[calc(100vw-1.5rem)] rounded-lg border border-border ' +
               'bg-popover p-1 text-popover-foreground',
+            placement === 'top'
+              ? menuPresence.closing
+                ? 'od-menu-exit-up'
+                : 'od-menu-enter-up'
+              : menuPresence.closing
+                ? 'od-menu-exit'
+                : 'od-menu-enter',
             mobileFixed && placement === 'bottom'
               ? cn(
                   'fixed top-14 sm:absolute sm:top-full sm:mt-1',
@@ -542,6 +600,7 @@ export function Select({
   align?: 'left' | 'right';
 }) {
   const [open, setOpen] = React.useState(false);
+  const menuPresence = useAnimatedPresence(open, 140);
   const [active, setActive] = React.useState(-1);
   const rootRef = React.useRef<HTMLDivElement>(null);
   const triggerRef = React.useRef<HTMLButtonElement>(null);
@@ -638,19 +697,23 @@ export function Select({
           {current?.label ?? placeholder ?? ''}
         </span>
         <ChevronDown
-          className={cn(
-            'h-4 w-4 shrink-0 text-muted-foreground transition-transform',
-            open && 'rotate-180',
-          )}
+          className={cn('od-chevron h-4 w-4 shrink-0 text-muted-foreground', open && 'rotate-180')}
         />
       </button>
-      {open && (
+      {menuPresence.rendered && (
         <div
           role="listbox"
           aria-label={ariaLabel}
           className={cn(
             'absolute z-50 max-h-64 w-max min-w-full max-w-[calc(100vw-2rem)] overflow-y-auto ' +
               'rounded-lg border border-border bg-popover p-1 text-popover-foreground',
+            placement === 'top'
+              ? menuPresence.closing
+                ? 'od-menu-exit-up'
+                : 'od-menu-enter-up'
+              : menuPresence.closing
+                ? 'od-menu-exit'
+                : 'od-menu-enter',
             align === 'right' ? 'right-0' : 'left-0',
             placement === 'top' ? 'bottom-full mb-1' : 'top-full mt-1',
           )}
@@ -731,6 +794,7 @@ export function PaginationBar({
   const currentPage = Math.min(Math.max(1, page), safePageCount);
   const [draft, setDraft] = React.useState(String(currentPage));
   const [open, setOpen] = React.useState(false);
+  const menuPresence = useAnimatedPresence(open, 140);
   const controlsRef = React.useRef<HTMLDivElement>(null);
   const rootRef = React.useRef<HTMLDivElement>(null);
   const activeOptionRef = React.useRef<HTMLButtonElement>(null);
@@ -799,8 +863,8 @@ export function PaginationBar({
 
   const digits = Math.min(6, Math.max(2, String(safePageCount).length));
   const choices = React.useMemo(
-    () => (open ? buildPageChoices(currentPage, safePageCount) : []),
-    [open, currentPage, safePageCount],
+    () => (menuPresence.rendered ? buildPageChoices(currentPage, safePageCount) : []),
+    [menuPresence.rendered, currentPage, safePageCount],
   );
 
   return (
@@ -885,18 +949,19 @@ export function PaginationBar({
               }
             >
               <ChevronDown
-                className={cn('h-3.5 w-3.5 shrink-0 transition-transform', open && 'rotate-180')}
+                className={cn('od-chevron h-3.5 w-3.5 shrink-0', open && 'rotate-180')}
               />
             </button>
-            {open && (
+            {menuPresence.rendered && (
               <div
                 role="listbox"
                 aria-label={ariaLabel || t('common.pageSelectAria')}
-                className={
+                className={cn(
                   'absolute bottom-full right-0 z-50 mb-1 max-h-56 min-w-[4.5rem] ' +
-                  'overflow-y-auto rounded-lg border border-border bg-popover p-1 ' +
-                  'text-popover-foreground'
-                }
+                    'overflow-y-auto rounded-lg border border-border bg-popover p-1 ' +
+                    'text-popover-foreground',
+                  menuPresence.closing ? 'od-menu-exit-up' : 'od-menu-enter-up',
+                )}
               >
                 {choices.map(num => {
                   const active = num === currentPage;

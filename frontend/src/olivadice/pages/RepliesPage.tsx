@@ -722,16 +722,14 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
             <span className="break-words font-medium">{label}</span>
             <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-normal text-muted-foreground">
               {t('replies.expandDescription')}
-              <ChevronDown
-                className={cn('h-3 w-3 shrink-0 transition-transform', open && 'rotate-180')}
-              />
+              <ChevronDown className={cn('od-chevron h-3 w-3 shrink-0', open && 'rotate-180')} />
             </span>
           </button>
         </div>
         {open && (
           <p
             id={descriptionId}
-            className="break-words rounded-sm bg-card/70 px-2 py-1 text-xs leading-5 text-muted-foreground"
+            className="od-disclosure-enter break-words rounded-sm bg-card/70 px-2 py-1 text-xs leading-5 text-muted-foreground"
           >
             {description}
           </p>

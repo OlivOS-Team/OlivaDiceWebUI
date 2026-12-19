@@ -3,7 +3,7 @@ import { Bell, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { standalone } from './api';
 import { useI18n, type TranslationKey } from './i18n';
-import { useConfirm } from './ui';
+import { prefersReducedMotion, useAnimatedPresence, useConfirm } from './ui';
 
 export type NotifyKind = 'info' | 'success' | 'warning' | 'error';
 export type NotifyOptions = { kind?: NotifyKind; reveal?: boolean; page?: string };
@@ -169,9 +169,11 @@ const NotificationContext = React.createContext<NotificationContextValue | null>
 
 function ToastItem({
   toast,
+  closing,
   onClose,
 }: {
   toast: ActiveToast;
+  closing: boolean;
   onClose: (id: string | number) => void;
 }) {
   const { t, translateText } = useI18n();
@@ -261,10 +263,11 @@ function ToastItem({
           if (!hoveredRef.current) startTimer();
         }
       }}
-      className={
-        'pointer-events-auto animate-toast-in flex items-start gap-2.5 rounded-lg border ' +
-        'bg-card px-3 py-2.5 text-foreground'
-      }
+      className={cn(
+        'pointer-events-auto flex items-start gap-2.5 rounded-lg border ' +
+          'bg-card px-3 py-2.5 text-foreground',
+        closing ? 'od-toast-out' : 'animate-toast-in',
+      )}
     >
       <div className="min-w-0 flex-1">
         <span
@@ -315,16 +318,66 @@ export function NotificationProvider({
     () => initialRef.current?.entries ?? [],
   );
   const [toasts, setToasts] = React.useState<ActiveToast[]>([]);
+  const [exitingToastIds, setExitingToastIds] = React.useState<Set<string | number>>(
+    () => new Set(),
+  );
+  const toastExitTimersRef = React.useRef<Map<string | number, number>>(new Map());
   const entriesRef = React.useRef<NotificationEntry[]>(entries);
   const clearedAtRef = React.useRef<number>(initialRef.current.cutoff);
   const currentPageRef = React.useRef<string>(currentPage);
   currentPageRef.current = currentPage;
 
+  React.useEffect(
+    () => () => {
+      for (const timer of toastExitTimersRef.current.values()) {
+        window.clearTimeout(timer);
+      }
+      toastExitTimersRef.current.clear();
+    },
+    [],
+  );
+
   const dismissToast = React.useCallback((id: string | number) => {
-    setToasts(prev => prev.filter(item => item.id !== id));
+    if (prefersReducedMotion() || document.hidden) {
+      const existing = toastExitTimersRef.current.get(id);
+      if (existing !== undefined) {
+        window.clearTimeout(existing);
+        toastExitTimersRef.current.delete(id);
+      }
+      setExitingToastIds(prev => {
+        if (!prev.has(id)) return prev;
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+      setToasts(prev => prev.filter(item => item.id !== id));
+      return;
+    }
+    if (toastExitTimersRef.current.has(id)) return;
+    setExitingToastIds(prev => {
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+    const timer = window.setTimeout(() => {
+      toastExitTimersRef.current.delete(id);
+      setExitingToastIds(prev => {
+        if (!prev.has(id)) return prev;
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+      setToasts(prev => prev.filter(item => item.id !== id));
+    }, 176);
+    toastExitTimersRef.current.set(id, timer);
   }, []);
 
   const clearToasts = React.useCallback(() => {
+    for (const timer of toastExitTimersRef.current.values()) {
+      window.clearTimeout(timer);
+    }
+    toastExitTimersRef.current.clear();
+    setExitingToastIds(new Set());
     setToasts([]);
   }, []);
 
@@ -474,6 +527,7 @@ export function NotificationProvider({
           <ToastItem
             key={toast.id}
             toast={toast}
+            closing={exitingToastIds.has(toast.id)}
             onClose={dismissToast}
           />
         ))}
@@ -501,9 +555,26 @@ export function NotificationBell({ className }: { className?: string }) {
   const { t, locale, translateText } = useI18n();
   const confirm = useConfirm();
   const [open, setOpen] = React.useState(false);
+  const panelPresence = useAnimatedPresence(open, 140);
+  const [badgeAnim, setBadgeAnim] = React.useState<'pop' | 'bump' | ''>('');
+  const prevUnreadRef = React.useRef(unreadCount);
   const rootRef = React.useRef<HTMLDivElement>(null);
   const triggerRef = React.useRef<HTMLButtonElement>(null);
   const confirmingRef = React.useRef(false);
+
+  React.useEffect(() => {
+    const prev = prevUnreadRef.current;
+    prevUnreadRef.current = unreadCount;
+    if (unreadCount === 0 || prefersReducedMotion()) {
+      setBadgeAnim('');
+      return;
+    }
+    if (prev === 0 && unreadCount > 0) setBadgeAnim('pop');
+    else if (prev !== unreadCount) setBadgeAnim('bump');
+    else return;
+    const timer = window.setTimeout(() => setBadgeAnim(''), 220);
+    return () => window.clearTimeout(timer);
+  }, [unreadCount]);
 
   React.useEffect(() => {
     if (open && unreadCount > 0) {
@@ -592,25 +663,28 @@ export function NotificationBell({ className }: { className?: string }) {
         {unreadCount > 0 && (
           <span
             aria-hidden="true"
-            className={
+            className={cn(
               'pointer-events-none absolute top-0 right-0 flex h-4 min-w-[16px] ' +
-              'items-center justify-center rounded-[2px] bg-primary px-1 font-mono ' +
-              'text-[10px] font-semibold leading-none tabular-nums text-primary-foreground'
-            }
+                'items-center justify-center rounded-[2px] bg-primary px-1 font-mono ' +
+                'text-[10px] font-semibold leading-none tabular-nums text-primary-foreground',
+              badgeAnim === 'pop' && 'od-badge-pop',
+              badgeAnim === 'bump' && 'od-badge-bump',
+            )}
           >
             {badgeText}
           </span>
         )}
       </button>
-      {open && (
+      {panelPresence.rendered && (
         <div
           role="dialog"
           aria-label={t('notifications.title')}
-          className={
+          className={cn(
             'fixed inset-x-3 top-14 z-[80] flex max-h-[75dvh] flex-col overflow-hidden ' +
-            'rounded-lg border border-border bg-card text-card-foreground sm:absolute ' +
-            'sm:inset-x-auto sm:top-full sm:right-0 sm:mt-1 sm:w-96'
-          }
+              'rounded-lg border border-border bg-card text-card-foreground sm:absolute ' +
+              'sm:inset-x-auto sm:top-full sm:right-0 sm:mt-1 sm:w-96',
+            panelPresence.closing ? 'od-menu-exit' : 'od-menu-enter',
+          )}
         >
           <div className="flex items-center justify-between gap-2 border-b border-border bg-bar px-3 py-2">
             <div className="flex min-w-0 items-baseline gap-2">

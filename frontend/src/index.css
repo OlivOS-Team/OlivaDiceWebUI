@@ -103,22 +103,38 @@
 @keyframes toast-in {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(8px) scale(0.98);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes toast-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
   }
 }
 
 .animate-toast-in {
-  animation: toast-in 160ms ease-out both;
+  animation: toast-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.od-toast-out {
+  pointer-events: none;
+  animation: toast-out 160ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 @keyframes od-page-in {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -127,13 +143,229 @@
 }
 
 .od-page-enter {
-  animation: od-page-in 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: od-page-in 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.od-tab-panel-enter {
+  animation: od-page-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes od-menu-in {
+  from {
+    opacity: 1;
+    clip-path: inset(0 0 100% 0 round 0.5rem);
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0 0 0 0 round 0.5rem);
+    transform: translateY(0);
+  }
+}
+
+@keyframes od-menu-out {
+  from {
+    opacity: 1;
+    clip-path: inset(0 0 0 0 round 0.5rem);
+    transform: translateY(0);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0 0 100% 0 round 0.5rem);
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes od-menu-in-up {
+  from {
+    opacity: 1;
+    clip-path: inset(100% 0 0 0 round 0.5rem);
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0 0 0 0 round 0.5rem);
+    transform: translateY(0);
+  }
+}
+
+@keyframes od-menu-out-up {
+  from {
+    opacity: 1;
+    clip-path: inset(0 0 0 0 round 0.5rem);
+    transform: translateY(0);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(100% 0 0 0 round 0.5rem);
+    transform: translateY(6px);
+  }
+}
+
+@keyframes od-disclosure-in {
+  from {
+    opacity: 1;
+    clip-path: inset(0 0 100% 0);
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0 0 0 0);
+    transform: translateY(0);
+  }
+}
+
+@keyframes od-dialog-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes od-dialog-backdrop-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes od-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes od-dialog-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(4px) scale(0.985);
+  }
+}
+
+@keyframes od-badge-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes od-badge-bump {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.od-menu-enter {
+  animation: od-menu-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.od-menu-exit {
+  pointer-events: none;
+  animation: od-menu-out 140ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.od-menu-enter-up {
+  animation: od-menu-in-up 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.od-menu-exit-up {
+  pointer-events: none;
+  animation: od-menu-out-up 140ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.od-disclosure-enter {
+  animation: od-disclosure-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.od-dialog-backdrop-in {
+  animation: od-dialog-backdrop-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.od-dialog-backdrop-out {
+  pointer-events: none;
+  animation: od-dialog-backdrop-out 140ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.od-dialog-in {
+  animation: od-dialog-in 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.od-dialog-out {
+  pointer-events: none;
+  animation: od-dialog-out 140ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.od-badge-pop {
+  animation: od-badge-pop 200ms cubic-bezier(0.22, 1.12, 0.36, 1);
+}
+
+.od-badge-bump {
+  animation: od-badge-bump 180ms cubic-bezier(0.22, 1.12, 0.36, 1);
+}
+
+.od-chevron {
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.od-topnav-indicator {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100px;
+  height: 2px;
+  background-color: hsl(var(--primary));
+  transform-origin: 0 0;
+  pointer-events: none;
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms ease;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .animate-toast-in,
-  .od-page-enter {
-    animation: none;
+  .od-toast-out,
+  .od-page-enter,
+  .od-tab-panel-enter,
+  .od-menu-enter,
+  .od-menu-exit,
+  .od-menu-enter-up,
+  .od-menu-exit-up,
+  .od-disclosure-enter,
+  .od-dialog-backdrop-in,
+  .od-dialog-backdrop-out,
+  .od-dialog-in,
+  .od-dialog-out,
+  .od-badge-pop,
+  .od-badge-bump {
+    animation: none !important;
+  }
+
+  .od-topnav-indicator,
+  .od-chevron {
+    transition: none !important;
   }
 }
 

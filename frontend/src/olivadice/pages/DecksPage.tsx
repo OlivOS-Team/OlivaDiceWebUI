@@ -538,7 +538,10 @@ export function DecksPage({ token, bot, notify }: Props) {
         (loadingIndex ? (
           <Busy />
         ) : (
-          <>
+          <div
+            key="loaded"
+            className="od-tab-panel-enter"
+          >
             <div className="mb-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
               <SearchField
                 value={query}
@@ -663,14 +666,17 @@ export function DecksPage({ token, bot, notify }: Props) {
                 )}
               </div>
             </div>
-          </>
+          </div>
         ))}
 
       {tab === 'files' &&
         (loadingFiles ? (
           <Busy />
         ) : (
-          <>
+          <div
+            key="files"
+            className="od-tab-panel-enter"
+          >
             <div className="mb-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-border/70 pb-2 text-xs">
               <span className="inline-flex shrink-0 items-center gap-1.5 font-medium text-muted-foreground">
                 <FolderOpen className="h-3.5 w-3.5 text-primary" />
@@ -777,7 +783,7 @@ export function DecksPage({ token, bot, notify }: Props) {
                 detail={t('decks.files.emptyDetail')}
               />
             )}
-          </>
+          </div>
         ))}
 
       {tab === 'market' &&
@@ -789,7 +795,10 @@ export function DecksPage({ token, bot, notify }: Props) {
             detail={t('decks.market.unavailableDetail')}
           />
         ) : (
-          <>
+          <div
+            key="market"
+            className="od-tab-panel-enter"
+          >
             <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center">
               <div className="min-w-0 flex-1">
                 <SearchField
@@ -875,7 +884,7 @@ export function DecksPage({ token, bot, notify }: Props) {
             ) : (
               <Empty title={t('decks.market.empty')} />
             )}
-          </>
+          </div>
         ))}
     </>
   );
