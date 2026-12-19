@@ -696,7 +696,10 @@ export function HelpPage({
             {itemLoading && !creating ? (
               <Busy className="min-h-[320px] flex-1" />
             ) : creating || activeDoc ? (
-              <>
+              <div
+                key={creating ? 'new' : activeDoc?.key}
+                className="od-tab-panel-enter flex flex-1 flex-col"
+              >
                 <PanelBar
                   title={
                     creating ? (
@@ -776,7 +779,7 @@ export function HelpPage({
                     </Button>
                   </div>
                 </div>
-              </>
+              </div>
             ) : (
               <Empty
                 className="min-h-[320px] flex-1 border-0 bg-transparent"

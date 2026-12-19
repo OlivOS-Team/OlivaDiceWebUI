@@ -1022,7 +1022,10 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
             {ruleLoading && !creating ? (
               <Busy className="min-h-[320px] flex-1" />
             ) : creating || activeRule ? (
-              <>
+              <div
+                key={creating ? 'new' : activeRule?.key}
+                className="od-tab-panel-enter flex flex-1 flex-col"
+              >
                 <PanelBar
                   title={
                     creating ? (
@@ -1153,7 +1156,7 @@ export function ChanceCustomPage({ token, bot, notify, onDirtyChange }: Props) {
                     </Button>
                   </div>
                 </div>
-              </>
+              </div>
             ) : (
               <Empty
                 className="min-h-[320px] flex-1 border-0 bg-transparent"

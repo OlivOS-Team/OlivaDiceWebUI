@@ -156,7 +156,7 @@ export function ServerPage({ token, notify, onDirtyChange }: Props) {
         </InlineAlert>
       ) : (
         state && (
-          <div className="grid gap-3 xl:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
+          <div className="od-tab-panel-enter grid gap-3 xl:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
             <div className="min-w-0 overflow-hidden rounded-lg border border-border bg-card">
               <PanelBar title={t('server.title')} />
               <div className="space-y-5 p-4 sm:p-5">

@@ -446,7 +446,10 @@ export function SettingsPage({ token, bot, notify }: Props) {
           detail={t('settings.emptyDetail')}
         />
       ) : (
-        <div className="space-y-3">
+        <div
+          key={activeSection}
+          className="od-tab-panel-enter space-y-3"
+        >
           {visibleSections.map(rawSection => {
             const sectionItems = filtered.filter(item => item.section === rawSection);
             const localizedSection = sectionLabels.get(rawSection) ?? rawSection;

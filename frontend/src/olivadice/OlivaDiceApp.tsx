@@ -665,7 +665,10 @@ function Dashboard({
   );
 
   const accountPanel = !isGlobal && (
-    <div className="overflow-hidden rounded-lg border border-border bg-card">
+    <div
+      key={scope || 'empty'}
+      className="od-tab-panel-enter overflow-hidden rounded-lg border border-border bg-card"
+    >
       <PanelBar title={t('dashboard.currentAccount.title')} />
       <div className="p-4 sm:p-5">
         {current ? (
@@ -743,7 +746,7 @@ function Dashboard({
       />
 
       {masterCommand && (
-        <div className="mb-4 rounded-lg border border-border bg-card p-3 sm:p-4">
+        <div className="od-state-enter mb-4 rounded-lg border border-border bg-card p-3 sm:p-4">
           <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
             <span className="text-sm font-semibold text-foreground">
               {t('dashboard.master.title')}
@@ -950,6 +953,8 @@ function OlivaDiceShell({
   const connectedRef = React.useRef(connected);
   const helpReturnBot = React.useRef('');
   const topNavRef = React.useRef<HTMLElement>(null);
+  const topNavIndicatorRef = React.useRef<HTMLSpanElement>(null);
+  const topNavIndicatorReadyRef = React.useRef(false);
   const shellRef = React.useRef<HTMLDivElement>(null);
   const sidebarRef = React.useRef<HTMLElement>(null);
   const sidebarToggleRef = React.useRef<HTMLButtonElement>(null);
@@ -1062,11 +1067,43 @@ function OlivaDiceShell({
     };
   }, [notify]);
 
-  React.useEffect(() => {
-    if (!connected || navLayout !== 'top' || !topNavRef.current) return;
-    const activeTab = topNavRef.current.querySelector<HTMLElement>('[data-active="true"]');
+  React.useLayoutEffect(() => {
+    const navEl = topNavRef.current;
+    const indicator = topNavIndicatorRef.current;
+    if (!connected || navLayout !== 'top' || !navEl || !indicator) {
+      topNavIndicatorReadyRef.current = false;
+      return;
+    }
+    const sync = (immediate: boolean) => {
+      const activeTab = navEl.querySelector<HTMLElement>('[data-active="true"]');
+      if (!activeTab) {
+        indicator.style.opacity = '0';
+        return;
+      }
+      if (immediate) indicator.style.transition = 'none';
+      indicator.style.opacity = '1';
+      indicator.style.transform = `translateX(${activeTab.offsetLeft}px) scaleX(${activeTab.offsetWidth / 100})`;
+      if (immediate) {
+        void indicator.offsetWidth;
+        indicator.style.transition = '';
+      }
+    };
+    const isInitial = !topNavIndicatorReadyRef.current;
+    sync(isInitial);
+    topNavIndicatorReadyRef.current = true;
+    const activeTab = navEl.querySelector<HTMLElement>('[data-active="true"]');
     activeTab?.scrollIntoView({ inline: 'center', block: 'nearest' });
-  }, [view, navLayout, connected]);
+    if (typeof ResizeObserver === 'undefined') return;
+    let prevWidth = Math.round(navEl.getBoundingClientRect().width);
+    const observer = new ResizeObserver(entries => {
+      const width = Math.round(entries[0]?.contentRect.width ?? prevWidth);
+      if (width === prevWidth) return;
+      prevWidth = width;
+      sync(true);
+    });
+    observer.observe(navEl);
+    return () => observer.disconnect();
+  }, [view, navLayout, connected, labels]);
 
   const onDirtyChange = React.useCallback((value: boolean) => {
     dirty.current = value;
@@ -1572,7 +1609,7 @@ function OlivaDiceShell({
     return (
       <div className="min-h-screen bg-background text-foreground">
         <main className="mx-auto flex min-h-screen max-w-2xl flex-col justify-center px-3 py-8 sm:px-6">
-          <div className="mx-auto w-full max-w-[480px] overflow-hidden rounded-lg border border-border bg-card">
+          <div className="od-page-enter mx-auto w-full max-w-[480px] overflow-hidden rounded-lg border border-border bg-card">
             <PanelBar
               title={<BrandMark compact />}
               action={
@@ -1742,7 +1779,7 @@ function OlivaDiceShell({
         title={t('shell.refreshAccounts')}
         aria-label={t('shell.refreshAccounts')}
       >
-        <RotateCcw className="h-4 w-4" />
+        <RotateCcw className={cn('h-4 w-4', loading && 'animate-spin')} />
       </Button>
       {standalone && (
         <Button
@@ -1919,7 +1956,7 @@ function OlivaDiceShell({
       data-nav-layout={navLayout}
       data-sidebar-open={String(isSide && menuOpen)}
       data-sidebar-collapsed={String(isSide && sidebarCollapsed)}
-      className="min-h-screen bg-background text-foreground"
+      className="od-shell-enter min-h-screen bg-background text-foreground"
     >
       <div
         id="od-sidebar-backdrop"
@@ -2073,11 +2110,11 @@ function OlivaDiceShell({
             <div className="min-h-0 overflow-hidden">
               <nav
                 ref={topNavRef}
-                className="flex items-stretch divide-x divide-border/80 overflow-x-auto overflow-y-hidden scroll-smooth border-t border-border bg-bar/50 px-2 md:px-6"
+                className="relative flex items-stretch overflow-x-auto overflow-y-hidden scroll-smooth border-t border-border bg-bar/50 px-2 md:px-6"
               >
                 {nav
                   .flatMap(group => group.items)
-                  .map(({ id, icon: Icon }) => {
+                  .map(({ id, icon: Icon }, index) => {
                     const active = view === id;
                     return (
                       <button
@@ -2088,11 +2125,12 @@ function OlivaDiceShell({
                         aria-current={active ? 'page' : undefined}
                         onClick={() => void navigate(id)}
                         className={cn(
-                          'flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 ' +
+                          'flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 border-b-transparent ' +
                             'px-3 py-2 text-xs transition-colors sm:text-sm',
+                          index > 0 && 'border-l border-l-border/80',
                           active
-                            ? 'border-b-primary bg-card font-medium text-accent-foreground'
-                            : 'border-b-transparent text-muted-foreground hover:bg-accent/55 hover:text-foreground',
+                            ? 'bg-card font-medium text-accent-foreground'
+                            : 'text-muted-foreground hover:bg-accent/55 hover:text-foreground',
                         )}
                       >
                         <Icon
@@ -2105,6 +2143,11 @@ function OlivaDiceShell({
                       </button>
                     );
                   })}
+                <span
+                  ref={topNavIndicatorRef}
+                  aria-hidden="true"
+                  className="od-topnav-indicator"
+                />
               </nav>
             </div>
           </div>
@@ -2157,7 +2200,7 @@ function SelectAccount({
   const { t, translateAccountLabel } = useI18n();
   const bots = accounts.filter(item => item.hash !== 'unity');
   return (
-    <div className="max-w-xl overflow-hidden rounded-lg border border-border bg-card">
+    <div className="od-tab-panel-enter max-w-xl overflow-hidden rounded-lg border border-border bg-card">
       <PanelBar title={t('shell.selectAccount.title')} />
       <div className="p-4 sm:p-5">
         <p className="text-sm leading-6 text-muted-foreground">{t('shell.selectAccount.detail')}</p>

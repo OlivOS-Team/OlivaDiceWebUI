@@ -15,6 +15,7 @@ import {
   PanelBar,
   SearchField,
   SectionTitle,
+  useAnimatedPresence,
   useConfirm,
 } from '../ui';
 
@@ -93,7 +94,15 @@ export function CensorPage({ token, bot, notify }: Props) {
   const [draft, setDraft] = React.useState('');
   const [report, setReport] = React.useState<CensorReport | null>(null);
   const [editing, setEditing] = React.useState('');
+  const [displayEditing, setDisplayEditing] = React.useState('');
   const [editDraft, setEditDraft] = React.useState('');
+  const editPresence = useAnimatedPresence(Boolean(editing), 140);
+
+  React.useEffect(() => {
+    if (editing) setDisplayEditing(editing);
+  }, [editing]);
+
+  const activeEditing = editing || (editPresence.rendered ? displayEditing : '');
   const [page, setPage] = React.useState(1);
   const [filePage, setFilePage] = React.useState(1);
   const [library, setLibrary] = React.useState(false);
@@ -599,7 +608,10 @@ export function CensorPage({ token, bot, notify }: Props) {
       {loading ? (
         <Busy />
       ) : library && activeFileSummary ? (
-        <div className="overflow-hidden rounded-lg border border-border bg-card">
+        <div
+          key="library"
+          className="od-tab-panel-enter overflow-hidden rounded-lg border border-border bg-card"
+        >
           <PanelBar
             title={t('censor.library.title')}
             meta={t('censor.library.countHint', { count: activeFileSummary.count })}
@@ -699,7 +711,10 @@ export function CensorPage({ token, bot, notify }: Props) {
           />
         </div>
       ) : (
-        <div className="grid items-start gap-3 lg:grid-cols-[minmax(280px,0.85fr)_minmax(0,1.15fr)]">
+        <div
+          key="custom"
+          className="od-tab-panel-enter grid items-start gap-3 lg:grid-cols-[minmax(280px,0.85fr)_minmax(0,1.15fr)]"
+        >
           <div className="min-w-0 overflow-hidden rounded-lg border border-border bg-card">
             <PanelBar
               title={t('censor.list.title')}
@@ -825,7 +840,7 @@ export function CensorPage({ token, bot, notify }: Props) {
             </div>
 
             {report && (
-              <div className="overflow-hidden rounded-lg border border-border bg-card">
+              <div className="od-disclosure-enter overflow-hidden rounded-lg border border-border bg-card">
                 <div className="grid grid-cols-3 divide-x divide-border border-b border-border bg-background text-center">
                   <div className="px-2 py-3 sm:px-3">
                     <div className="font-mono text-xl font-semibold tabular-nums text-foreground sm:text-2xl">
@@ -888,21 +903,28 @@ export function CensorPage({ token, bot, notify }: Props) {
         </div>
       )}
 
-      {editing && (
+      {editPresence.rendered && activeEditing && (
         <div
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/55 p-4"
+          aria-hidden={editPresence.closing || undefined}
+          className={cn(
+            'fixed inset-0 z-[100] flex items-center justify-center bg-black/55 p-4',
+            editPresence.closing ? 'od-dialog-backdrop-out' : 'od-dialog-backdrop-in',
+          )}
           onPointerDown={event => {
-            if (event.target === event.currentTarget && !busy) setEditing('');
+            if (!editPresence.closing && event.target === event.currentTarget && !busy) {
+              setEditing('');
+            }
           }}
         >
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="censor-edit-title"
-            className={
+            className={cn(
               'flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-lg ' +
-              'border border-border bg-card text-card-foreground'
-            }
+                'border border-border bg-card text-card-foreground',
+              editPresence.closing ? 'od-dialog-out' : 'od-dialog-in',
+            )}
           >
             <div className="border-b border-border bg-bar px-4 py-2.5">
               <h2
@@ -914,13 +936,14 @@ export function CensorPage({ token, bot, notify }: Props) {
             </div>
             <div className="overflow-y-auto p-4 sm:p-5">
               <p className="break-all text-xs leading-6 text-muted-foreground sm:text-sm">
-                {t('censor.edit.prompt', { word: editing })}
+                {t('censor.edit.prompt', { word: activeEditing })}
               </p>
               <Textarea
                 aria-label={t('censor.edit.title')}
                 className="mt-3 min-h-[120px] font-mono text-base sm:text-sm"
                 value={editDraft}
                 maxLength={64}
+                readOnly={editPresence.closing}
                 autoFocus
                 onChange={event => setEditDraft(event.target.value)}
               />
@@ -930,14 +953,14 @@ export function CensorPage({ token, bot, notify }: Props) {
                 type="button"
                 variant="outline"
                 onClick={() => setEditing('')}
-                disabled={busy}
+                disabled={busy || editPresence.closing}
               >
                 {t('confirm.cancel')}
               </Button>
               <Button
                 type="button"
                 onClick={() => void saveEdit()}
-                disabled={busy || !editDraft.trim()}
+                disabled={busy || editPresence.closing || !editDraft.trim()}
               >
                 {t('action.save')}
               </Button>

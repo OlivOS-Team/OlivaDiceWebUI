@@ -365,7 +365,10 @@ export function AccountsPage({ token, bot, accounts, selectBot, notify }: Props)
               title={t('accounts.masters.selectEmpty')}
             />
           ) : (
-            <>
+            <div
+              key={bot}
+              className="od-tab-panel-enter"
+            >
               <form
                 className="flex gap-2 border-b border-border p-3"
                 onSubmit={event => {
@@ -429,7 +432,7 @@ export function AccountsPage({ token, bot, accounts, selectBot, notify }: Props)
                   detail={t('accounts.masters.emptyDetail')}
                 />
               )}
-            </>
+            </div>
           )}
         </div>
       </div>
