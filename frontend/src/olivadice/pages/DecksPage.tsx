@@ -626,7 +626,10 @@ export function DecksPage({ token, bot, notify }: Props) {
                 />
                 <div className="flex-1 p-4 sm:p-5">
                   {active ? (
-                    <>
+                    <div
+                      key={active.name}
+                      className="od-tab-panel-enter"
+                    >
                       <div className="mb-3 text-xs font-medium text-muted-foreground">
                         {t('decks.loaded.groupsTitle')}
                       </div>
@@ -647,7 +650,7 @@ export function DecksPage({ token, bot, notify }: Props) {
                           title={t('decks.loaded.noGroups')}
                         />
                       )}
-                    </>
+                    </div>
                   ) : (
                     <Empty
                       className="border-0 bg-transparent"

@@ -465,7 +465,7 @@ export function InlineAlert({
       role={tone === 'error' ? 'alert' : 'status'}
       style={INLINE_ALERT_STYLE[tone]}
       className={cn(
-        'rounded-lg border px-3 py-2.5 text-xs leading-6 text-foreground sm:text-sm',
+        'od-state-enter rounded-lg border px-3 py-2.5 text-xs leading-6 text-foreground sm:text-sm',
         className,
       )}
     >
@@ -510,7 +510,7 @@ export function Empty({
   return (
     <div
       className={cn(
-        'flex min-h-40 flex-col items-center justify-center rounded-lg border ' +
+        'od-state-enter flex min-h-40 flex-col items-center justify-center rounded-lg border ' +
           'border-dashed border-border bg-card/50 px-6 py-8 text-center',
         className,
       )}
@@ -526,7 +526,7 @@ export function Busy({ className }: { className?: string }) {
   return (
     <div
       className={cn(
-        'flex min-h-40 items-center justify-center gap-2 font-mono text-xs text-muted-foreground',
+        'od-shell-enter flex min-h-40 items-center justify-center gap-2 font-mono text-xs text-muted-foreground',
         className,
       )}
     >

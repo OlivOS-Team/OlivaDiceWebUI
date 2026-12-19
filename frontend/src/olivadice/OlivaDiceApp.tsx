@@ -665,7 +665,10 @@ function Dashboard({
   );
 
   const accountPanel = !isGlobal && (
-    <div className="overflow-hidden rounded-lg border border-border bg-card">
+    <div
+      key={scope || 'empty'}
+      className="od-tab-panel-enter overflow-hidden rounded-lg border border-border bg-card"
+    >
       <PanelBar title={t('dashboard.currentAccount.title')} />
       <div className="p-4 sm:p-5">
         {current ? (
@@ -743,7 +746,7 @@ function Dashboard({
       />
 
       {masterCommand && (
-        <div className="mb-4 rounded-lg border border-border bg-card p-3 sm:p-4">
+        <div className="od-state-enter mb-4 rounded-lg border border-border bg-card p-3 sm:p-4">
           <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
             <span className="text-sm font-semibold text-foreground">
               {t('dashboard.master.title')}
@@ -1953,7 +1956,7 @@ function OlivaDiceShell({
       data-nav-layout={navLayout}
       data-sidebar-open={String(isSide && menuOpen)}
       data-sidebar-collapsed={String(isSide && sidebarCollapsed)}
-      className="min-h-screen bg-background text-foreground"
+      className="od-shell-enter min-h-screen bg-background text-foreground"
     >
       <div
         id="od-sidebar-backdrop"
@@ -2197,7 +2200,7 @@ function SelectAccount({
   const { t, translateAccountLabel } = useI18n();
   const bots = accounts.filter(item => item.hash !== 'unity');
   return (
-    <div className="max-w-xl overflow-hidden rounded-lg border border-border bg-card">
+    <div className="od-tab-panel-enter max-w-xl overflow-hidden rounded-lg border border-border bg-card">
       <PanelBar title={t('shell.selectAccount.title')} />
       <div className="p-4 sm:p-5">
         <p className="text-sm leading-6 text-muted-foreground">{t('shell.selectAccount.detail')}</p>

@@ -146,8 +146,34 @@
   animation: od-page-in 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+@keyframes od-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.od-shell-enter {
+  animation: od-fade-in 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.od-state-enter {
+  animation: od-page-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 .od-tab-panel-enter {
   animation: od-page-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.od-notifications-clearing {
+  opacity: 0;
+  transform: translateX(8px);
+  pointer-events: none;
+  transition:
+    opacity 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @keyframes od-menu-in {
@@ -348,6 +374,8 @@
   .animate-toast-in,
   .od-toast-out,
   .od-page-enter,
+  .od-shell-enter,
+  .od-state-enter,
   .od-tab-panel-enter,
   .od-menu-enter,
   .od-menu-exit,
@@ -364,7 +392,8 @@
   }
 
   .od-topnav-indicator,
-  .od-chevron {
+  .od-chevron,
+  .od-notifications-clearing {
     transition: none !important;
   }
 }

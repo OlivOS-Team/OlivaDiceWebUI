@@ -555,12 +555,24 @@ export function NotificationBell({ className }: { className?: string }) {
   const { t, locale, translateText } = useI18n();
   const confirm = useConfirm();
   const [open, setOpen] = React.useState(false);
+  const [clearing, setClearing] = React.useState(false);
+  const clearTimerRef = React.useRef<number | null>(null);
   const panelPresence = useAnimatedPresence(open, 140);
   const [badgeAnim, setBadgeAnim] = React.useState<'pop' | 'bump' | ''>('');
   const prevUnreadRef = React.useRef(unreadCount);
   const rootRef = React.useRef<HTMLDivElement>(null);
   const triggerRef = React.useRef<HTMLButtonElement>(null);
   const confirmingRef = React.useRef(false);
+
+  React.useEffect(
+    () => () => {
+      if (clearTimerRef.current !== null) {
+        window.clearTimeout(clearTimerRef.current);
+        clearTimerRef.current = null;
+      }
+    },
+    [],
+  );
 
   React.useEffect(() => {
     const prev = prevUnreadRef.current;
@@ -619,14 +631,25 @@ export function NotificationBell({ className }: { className?: string }) {
   };
 
   const handleClear = async () => {
-    if (entries.length === 0) return;
+    if (entries.length === 0 || clearing) return;
     confirmingRef.current = true;
     try {
       const confirmed = await confirm(t('notifications.clearConfirm'), {
         confirmLabel: t('action.clear'),
         destructive: true,
       });
-      if (confirmed) clearHistory();
+      if (!confirmed) return;
+      if (prefersReducedMotion() || document.hidden) {
+        clearHistory();
+        return;
+      }
+      setClearing(true);
+      if (clearTimerRef.current !== null) window.clearTimeout(clearTimerRef.current);
+      clearTimerRef.current = window.setTimeout(() => {
+        clearTimerRef.current = null;
+        clearHistory();
+        setClearing(false);
+      }, 180);
     } finally {
       confirmingRef.current = false;
     }
@@ -698,7 +721,7 @@ export function NotificationBell({ className }: { className?: string }) {
             <div className="flex shrink-0 items-center gap-1">
               <button
                 type="button"
-                disabled={entries.length === 0}
+                disabled={entries.length === 0 || clearing}
                 onClick={() => void handleClear()}
                 className={
                   'inline-flex h-7 items-center rounded-sm border border-border bg-card px-2 ' +
@@ -726,9 +749,14 @@ export function NotificationBell({ className }: { className?: string }) {
               </button>
             </div>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto divide-y divide-border">
+          <div
+            className={cn(
+              'min-h-0 flex-1 overflow-y-auto divide-y divide-border',
+              clearing && 'od-notifications-clearing',
+            )}
+          >
             {orderedEntries.length === 0 ? (
-              <div className="px-4 py-10 text-center text-xs text-muted-foreground">
+              <div className="od-state-enter px-4 py-10 text-center text-xs text-muted-foreground">
                 {t('notifications.empty')}
               </div>
             ) : (

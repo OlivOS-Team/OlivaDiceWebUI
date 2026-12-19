@@ -222,7 +222,7 @@ export function BackupPage({ token, notify, onDirtyChange }: Props) {
           </div>
         </InlineAlert>
       ) : (
-        <>
+        <div className="od-tab-panel-enter">
           <div className="mb-4 flex flex-wrap gap-2">
             <input
               ref={inputRef}
@@ -398,7 +398,7 @@ export function BackupPage({ token, notify, onDirtyChange }: Props) {
               </div>
             </div>
           </div>
-        </>
+        </div>
       )}
     </>
   );

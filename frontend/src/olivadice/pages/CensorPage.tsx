@@ -840,7 +840,7 @@ export function CensorPage({ token, bot, notify }: Props) {
             </div>
 
             {report && (
-              <div className="overflow-hidden rounded-lg border border-border bg-card">
+              <div className="od-disclosure-enter overflow-hidden rounded-lg border border-border bg-card">
                 <div className="grid grid-cols-3 divide-x divide-border border-b border-border bg-background text-center">
                   <div className="px-2 py-3 sm:px-3">
                     <div className="font-mono text-xl font-semibold tabular-nums text-foreground sm:text-2xl">
