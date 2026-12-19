@@ -1407,7 +1407,8 @@ function OlivaDiceShell({
     };
 
     const preventSwipeScroll = (event: TouchEvent) => {
-      if (sidebarSwipeRef.current?.progress !== null && event.cancelable) {
+      const swipe = sidebarSwipeRef.current;
+      if (swipe && swipe.progress !== null && event.touches.length === 1 && event.cancelable) {
         event.preventDefault();
       }
     };
