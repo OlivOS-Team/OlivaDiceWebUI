@@ -1094,11 +1094,15 @@ function OlivaDiceShell({
     const activeTab = navEl.querySelector<HTMLElement>('[data-active="true"]');
     activeTab?.scrollIntoView({ inline: 'center', block: 'nearest' });
     if (typeof ResizeObserver === 'undefined') return;
-    let prevWidth = Math.round(navEl.getBoundingClientRect().width);
-    const observer = new ResizeObserver(entries => {
-      const width = Math.round(entries[0]?.contentRect.width ?? prevWidth);
-      if (width === prevWidth) return;
-      prevWidth = width;
+    const measureActive = () => {
+      const active = navEl.querySelector<HTMLElement>('[data-active="true"]');
+      return active ? `${active.offsetLeft}:${active.offsetWidth}` : '';
+    };
+    let prevGeometry = measureActive();
+    const observer = new ResizeObserver(() => {
+      const nextGeometry = measureActive();
+      if (nextGeometry === prevGeometry) return;
+      prevGeometry = nextGeometry;
       sync(true);
     });
     observer.observe(navEl);
@@ -2126,11 +2130,11 @@ function OlivaDiceShell({
                         aria-current={active ? 'page' : undefined}
                         onClick={() => void navigate(id)}
                         className={cn(
-                          'flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 border-b-transparent ' +
-                            'px-3 py-2 text-xs transition-colors sm:text-sm',
+                          'relative z-10 flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 ' +
+                            'border-b-transparent px-3 py-2 text-xs transition-colors sm:text-sm',
                           index > 0 && 'border-l border-l-border/80',
                           active
-                            ? 'bg-card font-medium text-accent-foreground'
+                            ? 'font-medium text-accent-foreground'
                             : 'text-muted-foreground hover:bg-accent/55 hover:text-foreground',
                         )}
                       >
