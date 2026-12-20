@@ -1105,6 +1105,7 @@ function OlivaDiceShell({
       prevGeometry = nextGeometry;
       sync(true);
     });
+    navEl.querySelectorAll<HTMLElement>('button').forEach(tab => observer.observe(tab));
     observer.observe(navEl);
     return () => observer.disconnect();
   }, [view, navLayout, connected, labels]);
