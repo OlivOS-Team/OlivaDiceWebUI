@@ -852,6 +852,161 @@ class WebUITest(unittest.TestCase):
             else:
                 sys.modules['OlivaDiceOdyssey'] = original_module
 
+    def test_deck_resource_zip_decoding_and_path_validation(self):
+        import struct
+        import zlib
+
+        class RawNameZipInfo(zipfile.ZipInfo):
+            def __init__(self, raw_name, flags=0, extra=b''):
+                super().__init__(raw_name.decode('ascii', errors='replace'))
+                self._raw_name = raw_name
+                self._flags = flags
+                self.extra = extra
+
+            def _encodeFilenameFlags(self):
+                return self._raw_name, self._flags
+
+        raw_extra_base = b'fallback.png'
+        extra_unicode = '牌堆/扩展字段.png'.encode('utf-8')
+        extra_payload = struct.pack('<BI', 1, zlib.crc32(raw_extra_base) & 0xFFFFFFFF) + extra_unicode
+        unicode_extra = struct.pack('<HH', 0x7075, len(extra_payload)) + extra_payload
+
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream, 'w', zipfile.ZIP_DEFLATED) as archive:
+            # Windows legacy GBK entries (no UTF-8 flag bit 0x800).
+            archive.writestr(RawNameZipInfo('密教模拟器/司辰/'.encode('gbk')), b'')
+            archive.writestr(RawNameZipInfo('密教模拟器/司辰/日晷.png'.encode('gbk')), b'hour-img')
+            # GBK bytes that are also valid UTF-8 must still decode as GB18030 when 0x800 is unset.
+            archive.writestr(RawNameZipInfo('十/山.png'.encode('gbk')), b'ten-mountain')
+            # GBK trail byte 0x5c ('\\') must be decoded before slash normalization and directory skipping.
+            archive.writestr(RawNameZipInfo('乗/图.png'.encode('gbk')), b'trail-backslash')
+            archive.writestr(RawNameZipInfo('密教模拟器/乗'.encode('gbk')), b'trail-file')
+            # Standard UTF-8 entry with flag bit 0x800 stays untouched.
+            archive.writestr('黑魂牌堆图包/图.png', b'utf8-flag')
+            # Unflagged UTF-8 CJK (including sequences that are valid GB18030) prefers UTF-8.
+            archive.writestr(RawNameZipInfo('司辰/无标记UTF8.png'.encode('utf-8')), b'utf8-unflagged')
+            # Unflagged UTF-8 bytes mixing 2-byte and 3-byte chars that fail GB18030 fall back to UTF-8.
+            archive.writestr(RawNameZipInfo('密教·司辰.png'.encode('utf-8')), b'utf8-fallback')
+            # Info-ZIP 0x7075 Unicode Path extra field overrides unflagged fallback name.
+            archive.writestr(RawNameZipInfo(raw_extra_base, extra=unicode_extra), b'extra-unicode')
+
+        resources = dict((path.as_posix(), content) for path, content in deck_management._safe_resources(stream.getvalue()))
+        self.assertEqual(resources, {
+            '密教模拟器/司辰/日晷.png': b'hour-img',
+            '十/山.png': b'ten-mountain',
+            '乗/图.png': b'trail-backslash',
+            '密教模拟器/乗': b'trail-file',
+            '黑魂牌堆图包/图.png': b'utf8-flag',
+            '司辰/无标记UTF8.png': b'utf8-unflagged',
+            '密教·司辰.png': b'utf8-fallback',
+            '牌堆/扩展字段.png': b'extra-unicode',
+        })
+
+        # Unsafe path traversal in legacy GBK and embedded NUL in UTF-8-flagged names must be rejected.
+        for bad_name, bad_flags in (
+            ('密教模拟器/../escape.png'.encode('gbk'), 0),
+            (b'safe.png\x00../evil.png', 0x800),
+        ):
+            unsafe = io.BytesIO()
+            with zipfile.ZipFile(unsafe, 'w', zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr(RawNameZipInfo(bad_name, flags=bad_flags), b'nope')
+            with self.assertRaises(service.InvalidInput):
+                deck_management._safe_resources(unsafe.getvalue())
+
+        # End-to-end market_install extraction, failure atomicity, and single-lock commit.
+        module = types.ModuleType('OlivaDiceOdyssey')
+        module.webTool = types.SimpleNamespace(gExtiverseDeck={
+            'classic': [{'name': 'Cultist', 'download_link': ['https://example.test/deck.json'],
+                         'resource_link': ['https://example.test/res.zip']}],
+        })
+        original_module = sys.modules.get('OlivaDiceOdyssey')
+        original_download = deck_management._download
+        original_lock = service.LOCK
+        original_cwd = os.getcwd()
+        sys.modules['OlivaDiceOdyssey'] = module
+        target = Path(self.temp_dir.name) / 'bot-1/extend/deckclassic/Cultist.json'
+
+        class CountingLock:
+            def __init__(self, inner):
+                self._inner = inner
+                self.entries = 0
+
+            def __enter__(self):
+                self.entries += 1
+                return self._inner.__enter__()
+
+            def __exit__(self, *args):
+                return self._inner.__exit__(*args)
+
+        spy_lock = CountingLock(original_lock)
+        reload_calls = []
+
+        def reload_deck():
+            reload_calls.append(True)
+            if target.is_file():
+                self.fake.drawCardData.dictDeckIndex['bot-1']['Cultist'] = list(json.loads(target.read_text(encoding='utf-8')))
+            else:
+                self.fake.drawCardData.dictDeckIndex['bot-1'].pop('Cultist', None)
+
+        self.fake.drawCard.reloadDeck = reload_deck
+
+        class OdysseyProc(FakeProc):
+            def get_plugin_list(self):
+                return super().get_plugin_list() + ['OlivaDiceOdyssey']
+
+        nul_zip = io.BytesIO()
+        with zipfile.ZipFile(nul_zip, 'w', zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr(RawNameZipInfo(b'safe.png\x00../evil.png', flags=0x800), b'nope')
+
+        try:
+            os.chdir(self.temp_dir.name)
+            # Failed resource validation must leave no deck installed.
+            deck_management._download = lambda url, _max: nul_zip.getvalue() if url.endswith('.zip') else b'{"A":["B"]}'
+            with self.assertRaises(service.InvalidInput):
+                deck_management.market_install(OdysseyProc(), 'bot-1', 'classic', 'Cultist')
+            self.assertFalse(target.exists())
+            self.assertEqual(reload_calls, [])
+
+            # Successful install commits deck and all resources inside one lock section.
+            service.LOCK = spy_lock
+            deck_management._download = lambda url, _max: stream.getvalue() if url.endswith('.zip') else b'{"A":["B"]}'
+            deck_management.market_install(OdysseyProc(), 'bot-1', 'classic', 'Cultist')
+            self.assertEqual(spy_lock.entries, 1)
+            self.assertEqual((Path('data') / '密教模拟器/司辰/日晷.png').read_bytes(), b'hour-img')
+            self.assertEqual((Path('data') / '十/山.png').read_bytes(), b'ten-mountain')
+            self.assertEqual((Path('data') / '乗/图.png').read_bytes(), b'trail-backslash')
+            self.assertEqual((Path('data') / '密教模拟器/乗').read_bytes(), b'trail-file')
+            self.assertEqual((Path('data') / '黑魂牌堆图包/图.png').read_bytes(), b'utf8-flag')
+            self.assertEqual((Path('data') / '司辰/无标记UTF8.png').read_bytes(), b'utf8-unflagged')
+            self.assertEqual((Path('data') / '密教·司辰.png').read_bytes(), b'utf8-fallback')
+            self.assertEqual((Path('data') / '牌堆/扩展字段.png').read_bytes(), b'extra-unicode')
+
+            # Resource write failure rolls back the newly installed deck and previously written resources.
+            target.unlink()
+            existing_file = Path('data/rollback-existing.png')
+            existing_file.write_bytes(b'old-content')
+            collide_dir = Path('data/collide-dir')
+            collide_dir.mkdir(parents=True, exist_ok=True)
+            failing_zip = io.BytesIO()
+            with zipfile.ZipFile(failing_zip, 'w', zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr('rollback-existing.png', b'new-content')
+                archive.writestr('rollback-new.png', b'created-content')
+                archive.writestr('collide-dir', b'boom')
+            deck_management._download = lambda url, _max: failing_zip.getvalue() if url.endswith('.zip') else b'{"A":["B"]}'
+            with self.assertRaises(OSError):
+                deck_management.market_install(OdysseyProc(), 'bot-1', 'classic', 'Cultist')
+            self.assertFalse(target.exists())
+            self.assertEqual(existing_file.read_bytes(), b'old-content')
+            self.assertFalse(Path('data/rollback-new.png').exists())
+        finally:
+            os.chdir(original_cwd)
+            service.LOCK = original_lock
+            deck_management._download = original_download
+            if original_module is None:
+                del sys.modules['OlivaDiceOdyssey']
+            else:
+                sys.modules['OlivaDiceOdyssey'] = original_module
+
     def test_account_archive_round_trip(self):
         module = types.ModuleType('OlivaDiceMaster')
         def export(_bot, _proc, path):
