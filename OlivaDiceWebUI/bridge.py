@@ -17,7 +17,7 @@ APP_FILE = Path(__file__).with_name('app.json')
 # neither app.json nor any other package file can be read after startup. Capture the
 # version while the module is still importable, and keep this as the only source of it.
 APP_VERSION = json.loads(APP_FILE.read_text(encoding='utf-8'))['version']
-CHUNK_BYTES = 256 * 1024
+CHUNK_BYTES = 4 * 1024 * 1024
 TRANSFER_TTL = 10 * 60
 MAX_TRANSFERS = 8
 EVENT_REQUEST = 'OlivaDiceWebUI_WebUI_Request'
@@ -297,8 +297,8 @@ def upload_start(payload, context):
     if not isinstance(name, str) or not name or len(name) > 255:
         raise service.InvalidInput('文件名无效')
     limits = {'/api/account/import': 100 * 1024 * 1024,
-              '/api/deck-files/upload': 12 * 1024 * 1024,
-              '/api/chance-custom/packages/upload': 8 * 1024 * 1024}
+              '/api/deck-files/upload': 100 * 1024 * 1024,
+              '/api/chance-custom/packages/upload': 100 * 1024 * 1024}
     if parsed.path not in limits:
         raise service.InvalidInput('文件接口不存在')
     if size > limits[parsed.path]:
@@ -334,7 +334,7 @@ def _append_chunk(payload, context, mode):
 
 def request_start(payload, context):
     size = payload.get('size') if isinstance(payload, dict) else None
-    if isinstance(size, bool) or not isinstance(size, int) or not 0 <= size <= 4 * 1024 * 1024:
+    if isinstance(size, bool) or not isinstance(size, int) or not 0 <= size <= 100 * 1024 * 1024:
         raise service.InvalidInput('请求数据大小无效')
     transfer_id = _new_transfer(_session(context), {
         'mode': 'request', 'size': size, 'data': bytearray(),
@@ -392,7 +392,7 @@ def download_start(proc, payload, context):
     else:
         raw, filename = chance_custom.export_package(proc, bot_hash, payload.get('data'))
         filename = state_filename(filename)
-        maximum = 8 * 1024 * 1024
+        maximum = 100 * 1024 * 1024
     if not isinstance(raw, bytes) or len(raw) > maximum:
         raise service.InvalidInput('导出文件无效或过大')
     transfer_id = _new_transfer(_session(context), {

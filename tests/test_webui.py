@@ -1007,6 +1007,160 @@ class WebUITest(unittest.TestCase):
             else:
                 sys.modules['OlivaDiceOdyssey'] = original_module
 
+    def test_market_install_total_100mb_limit_without_other_caps(self):
+        self.assertEqual(deck_management.MAX_DECK_BYTES, 100 * 1024 * 1024)
+        self.assertEqual(deck_management.MAX_MARKET_TOTAL_BYTES, 100 * 1024 * 1024)
+        self.assertEqual(chance_custom.MAX_PACKAGE_BYTES, 100 * 1024 * 1024)
+
+        # Bridge upload and chunked JSON request accept 100 MiB and reject 100 MiB + 1.
+        limit = 100 * 1024 * 1024
+        self.assertEqual(bridge.CHUNK_BYTES, 4 * 1024 * 1024)
+        context = {'session': 'limit-check'}
+        started_req = bridge.request_start({'size': limit}, context)
+        self.assertEqual(started_req['chunkBytes'], 4 * 1024 * 1024)
+        bridge.transfer_cancel({'transferId': started_req['transferId']}, context)
+        with self.assertRaisesRegex(service.InvalidInput, '请求数据大小无效'):
+            bridge.request_start({'size': limit + 1}, context)
+        for path in (
+            '/api/account/import?bot=bot-1&source=orig',
+            '/api/deck-files/upload?bot=bot-1&kind=classic&name=big.json',
+            '/api/chance-custom/packages/upload?bot=unity&revision=r1',
+        ):
+            started = bridge.upload_start({'path': path, 'name': 'pkg.bin', 'size': limit}, context)
+            bridge.transfer_cancel({'transferId': started['transferId']}, context)
+            with self.assertRaisesRegex(service.InvalidInput, '文件过大'):
+                bridge.upload_start({'path': path, 'name': 'pkg.bin', 'size': limit + 1}, context)
+
+        # Local upload allows >12 MiB up to 100 MiB and rejects exceeding MAX_DECK_BYTES.
+        big_deck = b'{"A":["B"]}' + b' ' * (12 * 1024 * 1024 + 16)
+        deck_management.install_file(FakeProc(), 'bot-1', 'classic', 'big.json', big_deck)
+        deck_management.remove_file(FakeProc(), 'bot-1', 'classic', 'big.json')
+        with patch.object(deck_management, 'MAX_DECK_BYTES', 20):
+            with self.assertRaisesRegex(service.InvalidInput, '牌堆文件为空或超过'):
+                deck_management.install_file(FakeProc(), 'bot-1', 'classic', 'too-big.json', b'{"A":["B"]}' + b' ' * 20)
+
+        # CCPK import/export allows >10000 rules and >8 MiB within 100 MiB total.
+        cc_module, _saved = self._install_fake_chance_custom()
+        cc_proc = ChanceProc()
+        many_rules = {
+            f'k{i}': {'key': f'k{i}', 'division': '1', 'matchType': 'full', 'matchPlace': '3', 'priority': 0, 'value': 'v'}
+            for i in range(10001)
+        }
+        cc_package = {
+            'type': 'ccpk', 'dataVersion': 2,
+            'info': {'name': '大回复包', 'author': '', 'version': '1', 'info': ''},
+            'data': many_rules,
+        }
+        cc_stream = io.BytesIO()
+        with zipfile.ZipFile(cc_stream, 'w', zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr('data.json', json.dumps(cc_package, ensure_ascii=False))
+        cc_raw = cc_stream.getvalue()
+        chance_custom.import_package(cc_proc, 'unity', 'large.ccpk', cc_raw, chance_custom.snapshot(cc_proc, 'unity')['revision'])
+        self.assertGreater(len(cc_module.load.dictCustomData['data']['unity']), 10000)
+        exported_cc, _exported_name = chance_custom.export_package(cc_proc, 'unity', {
+            'info': {'name': '大回复包导出', 'author': '', 'version': '1', 'info': ''},
+            'keys': list(many_rules),
+        })
+        self.assertGreater(len(exported_cc), 0)
+        # Bridge download_start allows >8 MiB CCPK export up to 100 MiB.
+        fake_big_ccpk = b'x' * (8 * 1024 * 1024 + 16)
+        with patch.object(chance_custom, 'export_package', return_value=(fake_big_ccpk, 'big.ccpk')):
+            started_dl = bridge.download_start(cc_proc, {'path': '/api/chance-custom/packages/export?bot=unity', 'data': {}}, context)
+            self.assertEqual(started_dl['size'], len(fake_big_ccpk))
+            bridge.transfer_cancel({'transferId': started_dl['transferId']}, context)
+        with patch.object(chance_custom, 'MAX_PACKAGE_BYTES', 200):
+            with self.assertRaisesRegex(service.InvalidInput, 'CCPK 文件为空或超过 100 MiB'):
+                chance_custom.import_package(cc_proc, 'unity', 'large.ccpk', cc_raw)
+        # Spoofed/oversized uncompressed data.json is caught by streaming read.
+        tiny_over = io.BytesIO()
+        with zipfile.ZipFile(tiny_over, 'w', zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr('data.json', json.dumps(cc_package, ensure_ascii=False))
+        with patch.object(chance_custom, 'MAX_PACKAGE_BYTES', len(tiny_over.getvalue()) + 16):
+            with self.assertRaisesRegex(service.InvalidInput, '解压后过大'):
+                chance_custom.import_package(cc_proc, 'unity', 'bomb.ccpk', tiny_over.getvalue())
+
+        many_files_zip = io.BytesIO()
+        with zipfile.ZipFile(many_files_zip, 'w', zipfile.ZIP_DEFLATED) as archive:
+            for idx in range(1050):
+                archive.writestr(f'many/{idx:04d}.png', b'x')
+        many_raw = many_files_zip.getvalue()
+
+        def make_pack(name, payload):
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr(name, payload)
+            return buf.getvalue()
+
+        split_packs = {f'https://example.test/p{i}.zip': make_pack(f'p{i}.png', bytes([i]) * 20) for i in range(1, 7)}
+        split_packs['https://example.test/p1.zip'] = many_raw
+
+        module = types.ModuleType('OlivaDiceOdyssey')
+        module.webTool = types.SimpleNamespace(gExtiverseDeck={
+            'classic': [{'name': 'BigPack', 'download_link': ['https://example.test/big.json'],
+                         'resource_link': list(split_packs)}],
+        })
+        original_module = sys.modules.get('OlivaDiceOdyssey')
+        original_download = deck_management._download
+        original_cwd = os.getcwd()
+        sys.modules['OlivaDiceOdyssey'] = module
+        limits_seen = []
+
+        def download(url, maximum):
+            limits_seen.append((url, maximum))
+            if url.endswith('.json'):
+                return big_deck
+            return split_packs[url]
+
+        deck_management._download = download
+        target = Path(self.temp_dir.name) / 'bot-1/extend/deckclassic/BigPack.json'
+
+        def reload_deck():
+            if target.is_file():
+                self.fake.drawCardData.dictDeckIndex['bot-1']['BigPack'] = list(json.loads(target.read_text(encoding='utf-8')))
+            else:
+                self.fake.drawCardData.dictDeckIndex['bot-1'].pop('BigPack', None)
+
+        self.fake.drawCard.reloadDeck = reload_deck
+
+        class OdysseyProc(FakeProc):
+            def get_plugin_list(self):
+                return super().get_plugin_list() + ['OlivaDiceOdyssey']
+
+        try:
+            os.chdir(self.temp_dir.name)
+            # Market install allows >12 MiB deck, >5 split resource packs, and >1000 entries within 100 MiB total.
+            deck_management.market_install(OdysseyProc(), 'bot-1', 'classic', 'BigPack')
+            self.assertEqual(limits_seen[0], ('https://example.test/big.json', deck_management.MAX_MARKET_TOTAL_BYTES))
+            self.assertEqual(limits_seen[1], ('https://example.test/p1.zip', deck_management.MAX_MARKET_TOTAL_BYTES))
+            self.assertEqual(len(limits_seen), 7)
+            self.assertTrue((Path('data') / 'many/1049.png').is_file())
+            self.assertTrue((Path('data') / 'p6.png').is_file())
+
+            # Exceeding total budget (compressed or uncompressed) fails cleanly without installing the deck.
+            target.unlink()
+            with patch.object(deck_management, 'MAX_MARKET_TOTAL_BYTES', 200):
+                module.webTool.gExtiverseDeck['classic'][0]['resource_link'] = ['https://example.test/over.zip']
+                over_zip = make_pack('over.png', b'z' * 250)
+                deck_management._download = lambda url, _max: over_zip if url.endswith('.zip') else b'{"A":["B"]}'
+                with self.assertRaisesRegex(service.InvalidInput, '总大小超过'):
+                    deck_management.market_install(OdysseyProc(), 'bot-1', 'classic', 'BigPack')
+                self.assertFalse(target.exists())
+
+                # Deck + resource combined over total limit also fails without installing the deck.
+                deck_and_res_zip = make_pack('small.png', b'z' * 120)
+                big_json = b'{"A":["B"]}' + b' ' * 100
+                deck_management._download = lambda url, _max: deck_and_res_zip if url.endswith('.zip') else big_json
+                with self.assertRaisesRegex(service.InvalidInput, '总大小超过'):
+                    deck_management.market_install(OdysseyProc(), 'bot-1', 'classic', 'BigPack')
+                self.assertFalse(target.exists())
+        finally:
+            os.chdir(original_cwd)
+            deck_management._download = original_download
+            if original_module is None:
+                del sys.modules['OlivaDiceOdyssey']
+            else:
+                sys.modules['OlivaDiceOdyssey'] = original_module
+
     def test_account_archive_round_trip(self):
         module = types.ModuleType('OlivaDiceMaster')
         def export(_bot, _proc, path):

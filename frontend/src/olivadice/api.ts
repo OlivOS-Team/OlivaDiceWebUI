@@ -190,7 +190,7 @@ export async function api<T>(path: string, token: string, data?: unknown): Promi
     ...(data === undefined ? {} : { data }),
   };
   const encoded = new TextEncoder().encode(JSON.stringify(request));
-  if (encoded.length <= 512 * 1024) return bridge<T>(events.request, request);
+  if (encoded.length <= 4 * 1024 * 1024) return bridge<T>(events.request, request);
   const start = await bridge<{ transferId: string; chunkBytes: number }>(events.requestStart, {
     size: encoded.length,
   });
@@ -338,9 +338,9 @@ export async function uploadFile<T>(path: string, token: string, file: File): Pr
 
 export async function readJsonFile(
   file: File,
-  maxBytes = 4 * 1024 * 1024,
+  maxBytes = 100 * 1024 * 1024,
 ): Promise<Record<string, unknown>> {
-  if (file.size > maxBytes) throw new Error('JSON 文件超过 4 MiB');
+  if (file.size > maxBytes) throw new Error('JSON 文件超过 100 MiB');
   const value: unknown = JSON.parse(await file.text());
   if (!value || Array.isArray(value) || typeof value !== 'object')
     throw new Error('文件顶层必须是 JSON 对象');

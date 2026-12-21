@@ -20,7 +20,7 @@ from . import service
 DATA_VERSION = 2
 MAX_RULES = 10000
 MAX_TEXT = 20000
-MAX_PACKAGE_BYTES = 8 * 1024 * 1024
+MAX_PACKAGE_BYTES = 100 * 1024 * 1024
 DEFAULT_KEYS = ('一天上限', '一周上限', '一月上限', '一次间隔', '回复间隔', '权限限制')
 DEFAULT_LABELS = {
     '一天上限': '达到每日上限',
@@ -148,8 +148,8 @@ def _validate_package(value):
         raise service.InvalidInput('仅支持数据版本 2 的 CCPK 回复包')
     info = _package_info(value.get('info'))
     rules = value.get('data')
-    if not isinstance(rules, dict) or len(rules) > MAX_RULES:
-        raise service.InvalidInput('回复包规则列表无效或数量过多')
+    if not isinstance(rules, dict):
+        raise service.InvalidInput('回复包规则列表无效')
     checked = {}
     for stored_key, rule in rules.items():
         item = _validate_rule(rule)
@@ -423,7 +423,7 @@ def import_package(proc, bot, filename, raw, revision=''):
     if not isinstance(filename, str) or not filename.lower().endswith('.ccpk'):
         raise service.InvalidInput('请选择 .ccpk 回复包')
     if not isinstance(raw, bytes) or not raw or len(raw) > MAX_PACKAGE_BYTES:
-        raise service.InvalidInput('CCPK 文件为空或超过 8 MiB')
+        raise service.InvalidInput('CCPK 文件为空或超过 100 MiB')
     try:
         with zipfile.ZipFile(io.BytesIO(raw)) as archive:
             entries = [item for item in archive.infolist() if not item.is_dir()]
@@ -432,7 +432,13 @@ def import_package(proc, bot, filename, raw, revision=''):
             entry = entries[0]
             if entry.flag_bits & 1 or entry.file_size > MAX_PACKAGE_BYTES:
                 raise service.InvalidInput('CCPK 已加密或解压后过大')
-            payload = json.loads(archive.read(entry).decode('utf-8'))
+            data = bytearray()
+            with archive.open(entry) as entry_file:
+                for chunk in iter(lambda: entry_file.read(65536), b''):
+                    data.extend(chunk)
+                    if len(data) > MAX_PACKAGE_BYTES:
+                        raise service.InvalidInput('CCPK 已加密或解压后过大')
+            payload = json.loads(data.decode('utf-8'))
     except service.InvalidInput:
         raise
     except (OSError, UnicodeDecodeError, ValueError, zipfile.BadZipFile):
@@ -440,8 +446,6 @@ def import_package(proc, bot, filename, raw, revision=''):
     package = _validate_package(payload)
 
     def apply(rules, _defaults, packages):
-        if len(set(rules) | set(package['data'])) > MAX_RULES:
-            raise service.InvalidInput('安装后回复规则数量会超过 {} 条'.format(MAX_RULES))
         rules.update(copy.deepcopy(package['data']))
         packages[package['info']['name']] = copy.deepcopy(package)
         return package['info']['name']
@@ -472,9 +476,6 @@ def manage_package(proc, bot, action, name, revision=''):
         elif action == 'unbind':
             packages.pop(name)
         else:
-            missing = [key for key in package_rules if key not in rules]
-            if len(rules) + len(missing) > MAX_RULES:
-                raise service.InvalidInput('重新安装后回复规则数量会超过 {} 条'.format(MAX_RULES))
             for key, original in package_rules.items():
                 if key not in rules:
                     rules[key] = copy.deepcopy(original)
@@ -492,7 +493,7 @@ def export_package(proc, bot, spec):
         value = _state(module)
         rules, _defaults, _packages = _scope(value, bot)
         keys = spec.get('keys')
-        if not isinstance(keys, list) or not keys or len(keys) > MAX_RULES:
+        if not isinstance(keys, list) or not keys:
             raise service.InvalidInput('请至少选择一条回复规则')
         if len(set(keys)) != len(keys) or any(not isinstance(key, str) or key not in rules for key in keys):
             raise service.InvalidInput('导出规则列表包含无效项目')

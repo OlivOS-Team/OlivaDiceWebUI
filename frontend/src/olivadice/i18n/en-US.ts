@@ -594,7 +594,7 @@ export const enUS: Record<TranslationKey, string> = {
   'api.error.downloadChunkOrder': 'Download chunk order mismatch',
   'api.error.downloadIncomplete': 'Downloaded file is incomplete',
   'api.error.uploadChunkOrder': 'Upload chunk order mismatch',
-  'api.error.jsonTooLarge': 'JSON file exceeds 4 MiB',
+  'api.error.jsonTooLarge': 'JSON file exceeds 100 MiB',
   'api.error.jsonNotObject': 'Top-level JSON value must be an object',
   'api.error.httpStatus': 'Server response error (HTTP {status})',
 };
@@ -817,7 +817,7 @@ export const backendExact: Record<BackendExactKey, string> = {
     'Priority must be an integer between -1000000000 and 1000000000',
   回复包信息无效: 'Invalid package metadata',
   '仅支持数据版本 2 的 CCPK 回复包': 'Only CCPK packages with data version 2 are supported',
-  回复包规则列表无效或数量过多: 'Package rule list is invalid or exceeds the limit',
+  回复包规则列表无效: 'Package rule list is invalid',
   回复包中的规则键与关键词不一致: 'Package rule key does not match its keyword',
   'OlivOS 当前未加载 ChanceCustom 插件。': 'ChanceCustom plugin is not loaded in OlivOS.',
   '配置已被其他窗口修改，请刷新后重试':
@@ -832,7 +832,7 @@ export const backendExact: Record<BackendExactKey, string> = {
   '回复规则不存在，请刷新后重试': 'Rule not found. Reload and try again.',
   默认回复字段不完整: 'Incomplete default reply fields',
   '请选择 .ccpk 回复包': 'Select a .ccpk package file',
-  'CCPK 文件为空或超过 8 MiB': 'CCPK file is empty or exceeds 8 MiB',
+  'CCPK 文件为空或超过 100 MiB': 'CCPK file is empty or exceeds 100 MiB',
   'CCPK 必须只包含根目录下的 data.json': 'CCPK archive must contain only a root data.json file',
   'CCPK 已加密或解压后过大': 'CCPK archive is encrypted or too large when extracted',
   'CCPK 文件损坏或 data.json 格式无效': 'CCPK archive is corrupted or has invalid data.json',
@@ -874,7 +874,7 @@ export const backendExact: Record<BackendExactKey, string> = {
   牌堆文件名无效: 'Invalid deck filename',
   牌堆类型无效: 'Invalid deck type',
   牌堆文件类型与扩展名不匹配: 'Deck type does not match file extension',
-  '牌堆文件为空或超过 12 MiB': 'Deck file is empty or exceeds 12 MiB',
+  '牌堆文件为空或超过 100 MiB': 'Deck file is empty or exceeds 100 MiB',
   'XLSX 文件格式无效': 'Invalid XLSX file format',
   '下载内容不是可加载的牌堆，已自动回滚':
     'Downloaded file is not a loadable deck; changes were rolled back',
@@ -882,7 +882,7 @@ export const backendExact: Record<BackendExactKey, string> = {
   牌堆市场响应无效: 'Invalid deck market response',
   牌堆市场下载地址无效: 'Invalid deck market download URL',
   下载内容过大: 'Download exceeds size limit',
-  牌堆资源包过大: 'Deck resource pack is too large',
+  '牌堆及资源包总大小超过 100 MiB': 'Deck and resource pack total size exceeds 100 MiB',
   牌堆资源包包含不安全路径: 'Deck resource pack contains unsafe paths',
   '需要 OlivaDiceOdyssey 才能安装市场牌堆': 'OlivaDiceOdyssey is required to install market decks',
   请先刷新市场并选择有效牌堆: 'Refresh the market and select a valid deck first',
@@ -950,7 +950,7 @@ export const backendExact: Record<BackendExactKey, string> = {
   下载分块顺序错误: 'Download chunk order mismatch',
   下载文件不完整: 'Downloaded file is incomplete',
   上传分块顺序错误: 'Upload chunk order mismatch',
-  'JSON 文件超过 4 MiB': 'JSON file exceeds 4 MiB',
+  'JSON 文件超过 100 MiB': 'JSON file exceeds 100 MiB',
   '文件顶层必须是 JSON 对象': 'Top-level JSON value must be an object',
 };
 
