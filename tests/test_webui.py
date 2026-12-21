@@ -1007,6 +1007,95 @@ class WebUITest(unittest.TestCase):
             else:
                 sys.modules['OlivaDiceOdyssey'] = original_module
 
+    def test_market_install_total_100mb_limit_without_other_caps(self):
+        self.assertEqual(deck_management.MAX_MARKET_TOTAL_BYTES, 100 * 1024 * 1024)
+        # Local upload still keeps the documented 12 MiB limit.
+        big_deck = b'{"A":["B"]}' + b' ' * (deck_management.MAX_DECK_BYTES + 16)
+        with self.assertRaisesRegex(service.InvalidInput, '12 MiB'):
+            deck_management.install_file(FakeProc(), 'bot-1', 'classic', 'big.json', big_deck)
+
+        many_files_zip = io.BytesIO()
+        with zipfile.ZipFile(many_files_zip, 'w', zipfile.ZIP_DEFLATED) as archive:
+            for idx in range(1050):
+                archive.writestr(f'many/{idx:04d}.png', b'x')
+        many_raw = many_files_zip.getvalue()
+
+        def make_pack(name, payload):
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr(name, payload)
+            return buf.getvalue()
+
+        split_packs = {f'https://example.test/p{i}.zip': make_pack(f'p{i}.png', bytes([i]) * 20) for i in range(1, 7)}
+        split_packs['https://example.test/p1.zip'] = many_raw
+
+        module = types.ModuleType('OlivaDiceOdyssey')
+        module.webTool = types.SimpleNamespace(gExtiverseDeck={
+            'classic': [{'name': 'BigPack', 'download_link': ['https://example.test/big.json'],
+                         'resource_link': list(split_packs)}],
+        })
+        original_module = sys.modules.get('OlivaDiceOdyssey')
+        original_download = deck_management._download
+        original_cwd = os.getcwd()
+        sys.modules['OlivaDiceOdyssey'] = module
+        limits_seen = []
+
+        def download(url, maximum):
+            limits_seen.append((url, maximum))
+            if url.endswith('.json'):
+                return big_deck
+            return split_packs[url]
+
+        deck_management._download = download
+        target = Path(self.temp_dir.name) / 'bot-1/extend/deckclassic/BigPack.json'
+
+        def reload_deck():
+            if target.is_file():
+                self.fake.drawCardData.dictDeckIndex['bot-1']['BigPack'] = list(json.loads(target.read_text(encoding='utf-8')))
+            else:
+                self.fake.drawCardData.dictDeckIndex['bot-1'].pop('BigPack', None)
+
+        self.fake.drawCard.reloadDeck = reload_deck
+
+        class OdysseyProc(FakeProc):
+            def get_plugin_list(self):
+                return super().get_plugin_list() + ['OlivaDiceOdyssey']
+
+        try:
+            os.chdir(self.temp_dir.name)
+            # Market install allows >12 MiB deck, >5 split resource packs, and >1000 entries within 100 MiB total.
+            deck_management.market_install(OdysseyProc(), 'bot-1', 'classic', 'BigPack')
+            self.assertEqual(limits_seen[0], ('https://example.test/big.json', deck_management.MAX_MARKET_TOTAL_BYTES))
+            self.assertEqual(limits_seen[1], ('https://example.test/p1.zip', deck_management.MAX_MARKET_TOTAL_BYTES))
+            self.assertEqual(len(limits_seen), 7)
+            self.assertTrue((Path('data') / 'many/1049.png').is_file())
+            self.assertTrue((Path('data') / 'p6.png').is_file())
+
+            # Exceeding total budget (compressed or uncompressed) fails cleanly without installing the deck.
+            target.unlink()
+            with patch.object(deck_management, 'MAX_MARKET_TOTAL_BYTES', 200):
+                module.webTool.gExtiverseDeck['classic'][0]['resource_link'] = ['https://example.test/over.zip']
+                over_zip = make_pack('over.png', b'z' * 250)
+                deck_management._download = lambda url, _max: over_zip if url.endswith('.zip') else b'{"A":["B"]}'
+                with self.assertRaisesRegex(service.InvalidInput, '总大小超过'):
+                    deck_management.market_install(OdysseyProc(), 'bot-1', 'classic', 'BigPack')
+                self.assertFalse(target.exists())
+
+                # Deck + resource combined over total limit also fails without installing the deck.
+                deck_and_res_zip = make_pack('small.png', b'z' * 120)
+                big_json = b'{"A":["B"]}' + b' ' * 100
+                deck_management._download = lambda url, _max: deck_and_res_zip if url.endswith('.zip') else big_json
+                with self.assertRaisesRegex(service.InvalidInput, '总大小超过'):
+                    deck_management.market_install(OdysseyProc(), 'bot-1', 'classic', 'BigPack')
+                self.assertFalse(target.exists())
+        finally:
+            os.chdir(original_cwd)
+            deck_management._download = original_download
+            if original_module is None:
+                del sys.modules['OlivaDiceOdyssey']
+            else:
+                sys.modules['OlivaDiceOdyssey'] = original_module
+
     def test_account_archive_round_trip(self):
         module = types.ModuleType('OlivaDiceMaster')
         def export(_bot, _proc, path):

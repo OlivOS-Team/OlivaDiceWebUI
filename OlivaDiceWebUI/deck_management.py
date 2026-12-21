@@ -17,6 +17,7 @@ KINDS = {
     'excel': ('deckexcel', {'.xlsx', '.xls'}),
 }
 MAX_DECK_BYTES = 12 * 1024 * 1024
+MAX_MARKET_TOTAL_BYTES = 100 * 1024 * 1024
 
 
 def _scope(proc, bot):
@@ -87,10 +88,10 @@ class _DeckVerifyError(service.InvalidInput):
     pass
 
 
-def _validate_deck_upload(bot, kind, name, raw):
+def _validate_deck_upload(bot, kind, name, raw, max_bytes=MAX_DECK_BYTES):
     target = _target(bot, kind, name)
-    if not isinstance(raw, bytes) or not raw or len(raw) > MAX_DECK_BYTES:
-        raise service.InvalidInput('牌堆文件为空或超过 12 MiB')
+    if not isinstance(raw, bytes) or not raw or len(raw) > max_bytes:
+        raise service.InvalidInput('牌堆文件为空或超过 {} MiB'.format(max_bytes // (1024 * 1024)))
     if kind == 'excel' and target.suffix.lower() == '.xlsx' and not raw.startswith(b'PK'):
         raise service.InvalidInput('XLSX 文件格式无效')
     return target
@@ -305,12 +306,14 @@ def _decode_zip_name(info):
     return utf8_name if utf8_name is not None else info.filename
 
 
-def _safe_resources(raw):
+def _safe_resources(raw, max_bytes=MAX_MARKET_TOTAL_BYTES):
+    limit_message = '牌堆及资源包总大小超过 {} MiB'.format(MAX_MARKET_TOTAL_BYTES // (1024 * 1024))
     resources = []
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
         infos = archive.infolist()
-        if len(infos) > 1000 or sum(info.file_size for info in infos) > 100 * 1024 * 1024:
-            raise service.InvalidInput('牌堆资源包过大')
+        if sum(info.file_size for info in infos) > max_bytes:
+            raise service.InvalidInput(limit_message)
+        total_bytes = 0
         for info in infos:
             # Decode before directory detection so GBK names ending in 0x5c are not skipped on Windows.
             normalized = _decode_zip_name(info).replace('\\', '/')
@@ -319,7 +322,14 @@ def _safe_resources(raw):
             path = Path(normalized)
             if path.is_absolute() or '..' in path.parts or ':' in normalized or '\0' in normalized or (info.external_attr >> 16) & 0o170000 == 0o120000:
                 raise service.InvalidInput('牌堆资源包包含不安全路径')
-            resources.append((path, archive.read(info)))
+            content = bytearray()
+            with archive.open(info) as entry_file:
+                for chunk in iter(lambda: entry_file.read(65536), b''):
+                    content.extend(chunk)
+                    total_bytes += len(chunk)
+                    if total_bytes > max_bytes:
+                        raise service.InvalidInput(limit_message)
+            resources.append((path, bytes(content)))
     return resources
 
 
@@ -341,22 +351,44 @@ def market_install(proc, bot, kind, name):
     links = entry['download_link']
     if not links:
         raise service.InvalidInput('此牌堆没有下载地址')
+    limit_message = '牌堆及资源包总大小超过 {} MiB'.format(MAX_MARKET_TOTAL_BYTES // (1024 * 1024))
     last_error = None
     resource_files = None
-    resource_urls = entry.get('resource_link', [])[:5] if isinstance(entry.get('resource_link'), list) else []
+    resource_download_bytes = 0
+    resource_uncompressed_bytes = 0
+    resource_urls = entry.get('resource_link', []) if isinstance(entry.get('resource_link'), list) else []
     ext = {'classic': '.json', 'yaml': '.yaml', 'excel': '.xlsx'}[kind]
     deck_filename = name + ext
     for link in links[:5]:
         try:
-            data = _download(link, MAX_DECK_BYTES)
-            target = _validate_deck_upload(bot, kind, deck_filename, data)
+            data = _download(link, MAX_MARKET_TOTAL_BYTES)
+            target = _validate_deck_upload(bot, kind, deck_filename, data, max_bytes=MAX_MARKET_TOTAL_BYTES)
         except Exception as exc:
-            last_error = exc
+            if isinstance(exc, service.InvalidInput) and str(exc) == '下载内容过大':
+                last_error = service.InvalidInput(limit_message)
+            else:
+                last_error = exc
             continue
         if resource_files is None:
             resource_files = []
             for url in resource_urls:
-                resource_files.extend(_safe_resources(_download(url, 30 * 1024 * 1024)))
+                remaining_download = MAX_MARKET_TOTAL_BYTES - resource_download_bytes
+                remaining_uncompressed = MAX_MARKET_TOTAL_BYTES - resource_uncompressed_bytes
+                try:
+                    resource_raw = _download(url, remaining_download)
+                except service.InvalidInput as exc:
+                    if str(exc) == '下载内容过大':
+                        raise service.InvalidInput(limit_message) from None
+                    raise
+                resource_download_bytes += len(resource_raw)
+                if resource_download_bytes > MAX_MARKET_TOTAL_BYTES:
+                    raise service.InvalidInput(limit_message)
+                extracted = _safe_resources(resource_raw, max_bytes=remaining_uncompressed)
+                resource_uncompressed_bytes += sum(len(content) for _path, content in extracted)
+                resource_files.extend(extracted)
+        if len(data) + resource_download_bytes > MAX_MARKET_TOTAL_BYTES or len(data) + resource_uncompressed_bytes > MAX_MARKET_TOTAL_BYTES:
+            last_error = service.InvalidInput(limit_message)
+            continue
         try:
             with service.LOCK:
                 return _commit_deck_locked(
