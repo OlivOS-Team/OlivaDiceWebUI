@@ -852,6 +852,84 @@ class WebUITest(unittest.TestCase):
             else:
                 sys.modules['OlivaDiceOdyssey'] = original_module
 
+    def test_deck_resource_zip_decoding_and_path_validation(self):
+        class RawNameZipInfo(zipfile.ZipInfo):
+            def __init__(self, raw_name):
+                super().__init__(raw_name.decode('ascii', errors='replace'))
+                self._raw_name = raw_name
+
+            def _encodeFilenameFlags(self):
+                return self._raw_name, 0
+
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream, 'w', zipfile.ZIP_DEFLATED) as archive:
+            # Windows legacy GBK entries (no UTF-8 flag bit 0x800).
+            archive.writestr(RawNameZipInfo('密教模拟器/司辰/'.encode('gbk')), b'')
+            archive.writestr(RawNameZipInfo('密教模拟器/司辰/日晷.png'.encode('gbk')), b'hour-img')
+            # GBK bytes that are also valid UTF-8 must still decode as GB18030 when 0x800 is unset.
+            archive.writestr(RawNameZipInfo('十/山.png'.encode('gbk')), b'ten-mountain')
+            # GBK trail byte 0x5c ('\\') must be decoded before slash normalization.
+            archive.writestr(RawNameZipInfo('乗/图.png'.encode('gbk')), b'trail-backslash')
+            # Standard UTF-8 entry with flag bit 0x800 stays untouched.
+            archive.writestr('黑魂牌堆图包/图.png', b'utf8-flag')
+            # UTF-8 bytes without 0x800 that are invalid GB18030 fall back to UTF-8.
+            archive.writestr(RawNameZipInfo('密教模拟器/图.png'.encode('utf-8')), b'utf8-fallback')
+
+        resources = dict((path.as_posix(), content) for path, content in deck_management._safe_resources(stream.getvalue()))
+        self.assertEqual(resources, {
+            '密教模拟器/司辰/日晷.png': b'hour-img',
+            '十/山.png': b'ten-mountain',
+            '乗/图.png': b'trail-backslash',
+            '黑魂牌堆图包/图.png': b'utf8-flag',
+            '密教模拟器/图.png': b'utf8-fallback',
+        })
+
+        # Unsafe path traversal inside a legacy GBK entry must still be rejected.
+        unsafe = io.BytesIO()
+        with zipfile.ZipFile(unsafe, 'w', zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr(RawNameZipInfo('密教模拟器/../escape.png'.encode('gbk')), b'nope')
+        with self.assertRaises(service.InvalidInput):
+            deck_management._safe_resources(unsafe.getvalue())
+
+        # End-to-end market_install extraction creates correctly named directories under data/.
+        module = types.ModuleType('OlivaDiceOdyssey')
+        module.webTool = types.SimpleNamespace(gExtiverseDeck={
+            'classic': [{'name': 'Cultist', 'download_link': ['https://example.test/deck.json'],
+                         'resource_link': ['https://example.test/res.zip']}],
+        })
+        original_module = sys.modules.get('OlivaDiceOdyssey')
+        original_download = deck_management._download
+        original_cwd = os.getcwd()
+        sys.modules['OlivaDiceOdyssey'] = module
+        deck_management._download = lambda url, _max: stream.getvalue() if url.endswith('.zip') else b'{"A":["B"]}'
+        target = Path(self.temp_dir.name) / 'bot-1/extend/deckclassic/Cultist.json'
+
+        def reload_deck():
+            if target.is_file():
+                self.fake.drawCardData.dictDeckIndex['bot-1']['Cultist'] = list(json.loads(target.read_text(encoding='utf-8')))
+
+        self.fake.drawCard.reloadDeck = reload_deck
+
+        class OdysseyProc(FakeProc):
+            def get_plugin_list(self):
+                return super().get_plugin_list() + ['OlivaDiceOdyssey']
+
+        try:
+            os.chdir(self.temp_dir.name)
+            deck_management.market_install(OdysseyProc(), 'bot-1', 'classic', 'Cultist')
+            self.assertEqual((Path('data') / '密教模拟器/司辰/日晷.png').read_bytes(), b'hour-img')
+            self.assertEqual((Path('data') / '十/山.png').read_bytes(), b'ten-mountain')
+            self.assertEqual((Path('data') / '乗/图.png').read_bytes(), b'trail-backslash')
+            self.assertEqual((Path('data') / '黑魂牌堆图包/图.png').read_bytes(), b'utf8-flag')
+            self.assertEqual((Path('data') / '密教模拟器/图.png').read_bytes(), b'utf8-fallback')
+        finally:
+            os.chdir(original_cwd)
+            deck_management._download = original_download
+            if original_module is None:
+                del sys.modules['OlivaDiceOdyssey']
+            else:
+                sys.modules['OlivaDiceOdyssey'] = original_module
+
     def test_account_archive_round_trip(self):
         module = types.ModuleType('OlivaDiceMaster')
         def export(_bot, _proc, path):

@@ -221,6 +221,23 @@ def _download(url, maximum):
     return bytes(data)
 
 
+def _decode_zip_name(info):
+    if info.flag_bits & 0x800:
+        return info.filename
+    # Use orig_filename so Windows os.sep normalization does not break GBK trail byte 0x5c.
+    raw_source = getattr(info, 'orig_filename', info.filename)
+    try:
+        raw_name = raw_source.encode('cp437')
+    except UnicodeEncodeError:
+        return info.filename
+    for encoding in ('gb18030', 'utf-8'):
+        try:
+            return raw_name.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    return info.filename
+
+
 def _safe_resources(raw):
     resources = []
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
@@ -230,9 +247,11 @@ def _safe_resources(raw):
         for info in infos:
             if info.is_dir():
                 continue
-            normalized = info.filename.replace('\\', '/')
+            normalized = _decode_zip_name(info).replace('\\', '/')
+            if not normalized or normalized.endswith('/'):
+                continue
             path = Path(normalized)
-            if path.is_absolute() or '..' in path.parts or ':' in normalized or (info.external_attr >> 16) & 0o170000 == 0o120000:
+            if path.is_absolute() or '..' in path.parts or ':' in normalized or '\0' in normalized or (info.external_attr >> 16) & 0o170000 == 0o120000:
                 raise service.InvalidInput('牌堆资源包包含不安全路径')
             resources.append((path, archive.read(info)))
     return resources
