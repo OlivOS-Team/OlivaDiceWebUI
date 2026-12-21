@@ -619,7 +619,7 @@ def handler_factory(proc, token):
                 self._binary_post(path)
                 return
             length = self.headers.get('Content-Length', '')
-            if not length.isdecimal() or int(length) > 4 * 1024 * 1024:
+            if not length.isdecimal() or int(length) > 100 * 1024 * 1024:
                 self._error(413, '请求体过大或长度无效')
                 return
             if self.headers.get('Content-Type', '').split(';')[0] != 'application/json':

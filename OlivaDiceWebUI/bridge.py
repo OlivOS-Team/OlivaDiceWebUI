@@ -17,7 +17,7 @@ APP_FILE = Path(__file__).with_name('app.json')
 # neither app.json nor any other package file can be read after startup. Capture the
 # version while the module is still importable, and keep this as the only source of it.
 APP_VERSION = json.loads(APP_FILE.read_text(encoding='utf-8'))['version']
-CHUNK_BYTES = 256 * 1024
+CHUNK_BYTES = 4 * 1024 * 1024
 TRANSFER_TTL = 10 * 60
 MAX_TRANSFERS = 8
 EVENT_REQUEST = 'OlivaDiceWebUI_WebUI_Request'
@@ -334,7 +334,7 @@ def _append_chunk(payload, context, mode):
 
 def request_start(payload, context):
     size = payload.get('size') if isinstance(payload, dict) else None
-    if isinstance(size, bool) or not isinstance(size, int) or not 0 <= size <= 4 * 1024 * 1024:
+    if isinstance(size, bool) or not isinstance(size, int) or not 0 <= size <= 100 * 1024 * 1024:
         raise service.InvalidInput('请求数据大小无效')
     transfer_id = _new_transfer(_session(context), {
         'mode': 'request', 'size': size, 'data': bytearray(),

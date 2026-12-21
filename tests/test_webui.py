@@ -1012,9 +1012,15 @@ class WebUITest(unittest.TestCase):
         self.assertEqual(deck_management.MAX_MARKET_TOTAL_BYTES, 100 * 1024 * 1024)
         self.assertEqual(chance_custom.MAX_PACKAGE_BYTES, 100 * 1024 * 1024)
 
-        # Bridge upload accepts 100 MiB and rejects 100 MiB + 1 for deck, CCPK, and account import.
+        # Bridge upload and chunked JSON request accept 100 MiB and reject 100 MiB + 1.
         limit = 100 * 1024 * 1024
+        self.assertEqual(bridge.CHUNK_BYTES, 4 * 1024 * 1024)
         context = {'session': 'limit-check'}
+        started_req = bridge.request_start({'size': limit}, context)
+        self.assertEqual(started_req['chunkBytes'], 4 * 1024 * 1024)
+        bridge.transfer_cancel({'transferId': started_req['transferId']}, context)
+        with self.assertRaisesRegex(service.InvalidInput, '请求数据大小无效'):
+            bridge.request_start({'size': limit + 1}, context)
         for path in (
             '/api/account/import?bot=bot-1&source=orig',
             '/api/deck-files/upload?bot=bot-1&kind=classic&name=big.json',

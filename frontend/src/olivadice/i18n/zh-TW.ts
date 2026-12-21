@@ -572,7 +572,7 @@ export const zhTW: Record<TranslationKey, string> = {
   'api.error.downloadChunkOrder': '下載分塊順序錯誤',
   'api.error.downloadIncomplete': '下載檔案不完整',
   'api.error.uploadChunkOrder': '上傳分塊順序錯誤',
-  'api.error.jsonTooLarge': 'JSON 檔案超過 4 MiB',
+  'api.error.jsonTooLarge': 'JSON 檔案超過 100 MiB',
   'api.error.jsonNotObject': '檔案頂層必須是 JSON 物件',
   'api.error.httpStatus': '服務回應錯誤（HTTP {status}）',
 };
@@ -903,7 +903,7 @@ export const backendExact: Record<BackendExactKey, string> = {
   下载分块顺序错误: '下載分塊順序錯誤',
   下载文件不完整: '下載檔案不完整',
   上传分块顺序错误: '上傳分塊順序錯誤',
-  'JSON 文件超过 4 MiB': 'JSON 檔案超過 4 MiB',
+  'JSON 文件超过 100 MiB': 'JSON 檔案超過 100 MiB',
   '文件顶层必须是 JSON 对象': '檔案頂層必須是 JSON 物件',
 };
 

@@ -594,7 +594,7 @@ export const enUS: Record<TranslationKey, string> = {
   'api.error.downloadChunkOrder': 'Download chunk order mismatch',
   'api.error.downloadIncomplete': 'Downloaded file is incomplete',
   'api.error.uploadChunkOrder': 'Upload chunk order mismatch',
-  'api.error.jsonTooLarge': 'JSON file exceeds 4 MiB',
+  'api.error.jsonTooLarge': 'JSON file exceeds 100 MiB',
   'api.error.jsonNotObject': 'Top-level JSON value must be an object',
   'api.error.httpStatus': 'Server response error (HTTP {status})',
 };
@@ -950,7 +950,7 @@ export const backendExact: Record<BackendExactKey, string> = {
   下载分块顺序错误: 'Download chunk order mismatch',
   下载文件不完整: 'Downloaded file is incomplete',
   上传分块顺序错误: 'Upload chunk order mismatch',
-  'JSON 文件超过 4 MiB': 'JSON file exceeds 4 MiB',
+  'JSON 文件超过 100 MiB': 'JSON file exceeds 100 MiB',
   '文件顶层必须是 JSON 对象': 'Top-level JSON value must be an object',
 };
 

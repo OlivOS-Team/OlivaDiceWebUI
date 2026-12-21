@@ -560,7 +560,7 @@ export const zhCN = {
   'api.error.downloadChunkOrder': '下载分块顺序错误',
   'api.error.downloadIncomplete': '下载文件不完整',
   'api.error.uploadChunkOrder': '上传分块顺序错误',
-  'api.error.jsonTooLarge': 'JSON 文件超过 4 MiB',
+  'api.error.jsonTooLarge': 'JSON 文件超过 100 MiB',
   'api.error.jsonNotObject': '文件顶层必须是 JSON 对象',
   'api.error.httpStatus': '服务响应错误（HTTP {status}）',
 } as const;
@@ -903,7 +903,7 @@ export const backendExact = {
   下载分块顺序错误: '下载分块顺序错误',
   下载文件不完整: '下载文件不完整',
   上传分块顺序错误: '上传分块顺序错误',
-  'JSON 文件超过 4 MiB': 'JSON 文件超过 4 MiB',
+  'JSON 文件超过 100 MiB': 'JSON 文件超过 100 MiB',
   '文件顶层必须是 JSON 对象': '文件顶层必须是 JSON 对象',
 } as const;
 
