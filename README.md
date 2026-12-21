@@ -53,7 +53,7 @@
 
 官方版通过 `app.json.webui_config` 注册 `webui/olivadice.html`，使用 `window.parent.postMessage` 和 `plugin_event.send('webui', ...)` 通信。独立版通过同源 HTTP API 和 Bearer 令牌通信，并额外提供服务设置页面。账号、配置、回复词、帮助、牌堆、备份等代码全部共用。
 
-OlivOS 对单个桥接 HTTP 请求限制为 1 MiB。项目对大 JSON、牌堆文件、CCPK 和账号 ZIP 使用 256 KiB 分块顺序传输，并将传输绑定到当前宿主会话。原有上限保持不变：JSON 4 MiB、CCPK 8 MiB、牌堆 12 MiB、账号 ZIP 100 MiB。中断的临时传输会在十分钟后清理。
+OlivOS 对单个桥接 HTTP 请求限制为 1 MiB。项目对大 JSON、牌堆文件、CCPK 和账号 ZIP 使用 256 KiB 分块顺序传输，并将传输绑定到当前宿主会话。上限为：JSON 4 MiB；CCPK、牌堆（本地上传、市场下载与资源包）和账号 ZIP 均统一为总上限 100 MiB。中断的临时传输会在十分钟后清理。
 
 ## 开发和验证
 

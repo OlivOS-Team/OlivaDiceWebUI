@@ -1008,11 +1008,70 @@ class WebUITest(unittest.TestCase):
                 sys.modules['OlivaDiceOdyssey'] = original_module
 
     def test_market_install_total_100mb_limit_without_other_caps(self):
+        self.assertEqual(deck_management.MAX_DECK_BYTES, 100 * 1024 * 1024)
         self.assertEqual(deck_management.MAX_MARKET_TOTAL_BYTES, 100 * 1024 * 1024)
-        # Local upload still keeps the documented 12 MiB limit.
-        big_deck = b'{"A":["B"]}' + b' ' * (deck_management.MAX_DECK_BYTES + 16)
-        with self.assertRaisesRegex(service.InvalidInput, '12 MiB'):
-            deck_management.install_file(FakeProc(), 'bot-1', 'classic', 'big.json', big_deck)
+        self.assertEqual(chance_custom.MAX_PACKAGE_BYTES, 100 * 1024 * 1024)
+
+        # Bridge upload accepts 100 MiB and rejects 100 MiB + 1 for deck, CCPK, and account import.
+        limit = 100 * 1024 * 1024
+        context = {'session': 'limit-check'}
+        for path in (
+            '/api/account/import?bot=bot-1&source=orig',
+            '/api/deck-files/upload?bot=bot-1&kind=classic&name=big.json',
+            '/api/chance-custom/packages/upload?bot=unity&revision=r1',
+        ):
+            started = bridge.upload_start({'path': path, 'name': 'pkg.bin', 'size': limit}, context)
+            bridge.transfer_cancel({'transferId': started['transferId']}, context)
+            with self.assertRaisesRegex(service.InvalidInput, '文件过大'):
+                bridge.upload_start({'path': path, 'name': 'pkg.bin', 'size': limit + 1}, context)
+
+        # Local upload allows >12 MiB up to 100 MiB and rejects exceeding MAX_DECK_BYTES.
+        big_deck = b'{"A":["B"]}' + b' ' * (12 * 1024 * 1024 + 16)
+        deck_management.install_file(FakeProc(), 'bot-1', 'classic', 'big.json', big_deck)
+        deck_management.remove_file(FakeProc(), 'bot-1', 'classic', 'big.json')
+        with patch.object(deck_management, 'MAX_DECK_BYTES', 20):
+            with self.assertRaisesRegex(service.InvalidInput, '牌堆文件为空或超过'):
+                deck_management.install_file(FakeProc(), 'bot-1', 'classic', 'too-big.json', b'{"A":["B"]}' + b' ' * 20)
+
+        # CCPK import/export allows >10000 rules and >8 MiB within 100 MiB total.
+        cc_module, _saved = self._install_fake_chance_custom()
+        cc_proc = ChanceProc()
+        many_rules = {
+            f'k{i}': {'key': f'k{i}', 'division': '1', 'matchType': 'full', 'matchPlace': '3', 'priority': 0, 'value': 'v'}
+            for i in range(10001)
+        }
+        cc_package = {
+            'type': 'ccpk', 'dataVersion': 2,
+            'info': {'name': '大回复包', 'author': '', 'version': '1', 'info': ''},
+            'data': many_rules,
+        }
+        cc_stream = io.BytesIO()
+        with zipfile.ZipFile(cc_stream, 'w', zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr('data.json', json.dumps(cc_package, ensure_ascii=False))
+        cc_raw = cc_stream.getvalue()
+        chance_custom.import_package(cc_proc, 'unity', 'large.ccpk', cc_raw, chance_custom.snapshot(cc_proc, 'unity')['revision'])
+        self.assertGreater(len(cc_module.load.dictCustomData['data']['unity']), 10000)
+        exported_cc, _exported_name = chance_custom.export_package(cc_proc, 'unity', {
+            'info': {'name': '大回复包导出', 'author': '', 'version': '1', 'info': ''},
+            'keys': list(many_rules),
+        })
+        self.assertGreater(len(exported_cc), 0)
+        # Bridge download_start allows >8 MiB CCPK export up to 100 MiB.
+        fake_big_ccpk = b'x' * (8 * 1024 * 1024 + 16)
+        with patch.object(chance_custom, 'export_package', return_value=(fake_big_ccpk, 'big.ccpk')):
+            started_dl = bridge.download_start(cc_proc, {'path': '/api/chance-custom/packages/export?bot=unity', 'data': {}}, context)
+            self.assertEqual(started_dl['size'], len(fake_big_ccpk))
+            bridge.transfer_cancel({'transferId': started_dl['transferId']}, context)
+        with patch.object(chance_custom, 'MAX_PACKAGE_BYTES', 200):
+            with self.assertRaisesRegex(service.InvalidInput, 'CCPK 文件为空或超过 100 MiB'):
+                chance_custom.import_package(cc_proc, 'unity', 'large.ccpk', cc_raw)
+        # Spoofed/oversized uncompressed data.json is caught by streaming read.
+        tiny_over = io.BytesIO()
+        with zipfile.ZipFile(tiny_over, 'w', zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr('data.json', json.dumps(cc_package, ensure_ascii=False))
+        with patch.object(chance_custom, 'MAX_PACKAGE_BYTES', len(tiny_over.getvalue()) + 16):
+            with self.assertRaisesRegex(service.InvalidInput, '解压后过大'):
+                chance_custom.import_package(cc_proc, 'unity', 'bomb.ccpk', tiny_over.getvalue())
 
         many_files_zip = io.BytesIO()
         with zipfile.ZipFile(many_files_zip, 'w', zipfile.ZIP_DEFLATED) as archive:

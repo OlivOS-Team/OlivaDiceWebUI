@@ -706,7 +706,7 @@ def handler_factory(proc, token):
 
         def _binary_post(self, path):
             length = self.headers.get('Content-Length', '')
-            maximum = 8 * 1024 * 1024 if path.path == '/api/chance-custom/packages/upload' else 100 * 1024 * 1024
+            maximum = 100 * 1024 * 1024
             if not length.isdecimal() or int(length) > maximum:
                 self._error(413, '文件过大或长度无效')
                 return

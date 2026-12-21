@@ -297,8 +297,8 @@ def upload_start(payload, context):
     if not isinstance(name, str) or not name or len(name) > 255:
         raise service.InvalidInput('文件名无效')
     limits = {'/api/account/import': 100 * 1024 * 1024,
-              '/api/deck-files/upload': 12 * 1024 * 1024,
-              '/api/chance-custom/packages/upload': 8 * 1024 * 1024}
+              '/api/deck-files/upload': 100 * 1024 * 1024,
+              '/api/chance-custom/packages/upload': 100 * 1024 * 1024}
     if parsed.path not in limits:
         raise service.InvalidInput('文件接口不存在')
     if size > limits[parsed.path]:
@@ -392,7 +392,7 @@ def download_start(proc, payload, context):
     else:
         raw, filename = chance_custom.export_package(proc, bot_hash, payload.get('data'))
         filename = state_filename(filename)
-        maximum = 8 * 1024 * 1024
+        maximum = 100 * 1024 * 1024
     if not isinstance(raw, bytes) or len(raw) > maximum:
         raise service.InvalidInput('导出文件无效或过大')
     transfer_id = _new_transfer(_session(context), {

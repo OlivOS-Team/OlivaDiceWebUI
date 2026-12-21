@@ -16,8 +16,8 @@ KINDS = {
     'yaml': ('deckyaml', {'', '.yaml', '.yml'}),
     'excel': ('deckexcel', {'.xlsx', '.xls'}),
 }
-MAX_DECK_BYTES = 12 * 1024 * 1024
-MAX_MARKET_TOTAL_BYTES = 100 * 1024 * 1024
+MAX_DECK_BYTES = 100 * 1024 * 1024
+MAX_MARKET_TOTAL_BYTES = MAX_DECK_BYTES
 
 
 def _scope(proc, bot):
@@ -88,7 +88,9 @@ class _DeckVerifyError(service.InvalidInput):
     pass
 
 
-def _validate_deck_upload(bot, kind, name, raw, max_bytes=MAX_DECK_BYTES):
+def _validate_deck_upload(bot, kind, name, raw, max_bytes=None):
+    if max_bytes is None:
+        max_bytes = MAX_DECK_BYTES
     target = _target(bot, kind, name)
     if not isinstance(raw, bytes) or not raw or len(raw) > max_bytes:
         raise service.InvalidInput('牌堆文件为空或超过 {} MiB'.format(max_bytes // (1024 * 1024)))
@@ -306,7 +308,9 @@ def _decode_zip_name(info):
     return utf8_name if utf8_name is not None else info.filename
 
 
-def _safe_resources(raw, max_bytes=MAX_MARKET_TOTAL_BYTES):
+def _safe_resources(raw, max_bytes=None):
+    if max_bytes is None:
+        max_bytes = MAX_MARKET_TOTAL_BYTES
     limit_message = '牌堆及资源包总大小超过 {} MiB'.format(MAX_MARKET_TOTAL_BYTES // (1024 * 1024))
     resources = []
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
