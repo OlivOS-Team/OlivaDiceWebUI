@@ -4142,6 +4142,10 @@
             "label": "引继码",
             "description": "账号引继码"
           },
+          "tPortCodeCMD": {
+            "label": "引继拉取命令",
+            "description": "含 .port pull 前缀的拉取命令"
+          },
           "tPortTTL": {
             "label": "引继码有效期",
             "description": "引继码的有效期说明"
