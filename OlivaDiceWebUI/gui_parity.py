@@ -68,27 +68,33 @@ def config_snapshot(proc, bot):
         return copy.deepcopy(service._core().console.dictConsoleSwitch.get(bot, {}))
 
 
-def config_apply(proc, bot, action, data=None, key=None):
+def config_apply(proc, bot, action, data=None, key=None, expected=None):
     service._check_account(proc, bot)
-    with service.LOCK:
+    with service.LOCK, service._io_lock():
         core = service._core()
         console = core.console
         current = console.dictConsoleSwitch.get(bot)
         if not isinstance(current, dict):
             raise service.InvalidInput('此账号没有配置')
-        old = copy.deepcopy(current)
-        template = copy.deepcopy(console.dictConsoleSwitchTemplate['default'])
+        if action != 'reload':
+            service._check_expected(current, expected)
+        entry = service._config_entry(core, 'switch', bot)
+        if entry is not None and action == 'reload':
+            _reload_config(entry)
+            return copy.deepcopy(console.dictConsoleSwitch[bot])
+        template = entry.defaults if entry is not None else console.dictConsoleSwitchTemplate['default']
         if action == 'import':
             incoming = _json_dict(data, '配置')
             for name, value in incoming.items():
+                if name == 'initLazyLoad' and (bot != 'unity' or name not in current):
+                    raise service.InvalidInput('当前账号不支持此配置项')
                 _config_value(name, value, current)
-            next_config = copy.deepcopy(current)
-            next_config.update(copy.deepcopy(incoming))
+            next_config = {**current, **copy.deepcopy(incoming)}
         elif action == 'reset':
-            next_config = template
+            next_config = copy.deepcopy(template)
             next_config['masterList'] = copy.deepcopy(current.get('masterList', []))
         elif action == 'reset-key':
-            next_config = copy.deepcopy(current)
+            next_config = current.copy()
             if key in template:
                 next_config[key] = copy.deepcopy(template[key])
             elif key in current and type(current[key]) is int:
@@ -101,23 +107,33 @@ def config_apply(proc, bot, action, data=None, key=None):
             _json_dict(incoming, '配置')
             for name, value in incoming.items():
                 _config_value(name, value, current)
-            next_config = template
+            next_config = copy.deepcopy(template)
             next_config.update(incoming)
             next_config['masterList'] = copy.deepcopy(current.get('masterList', []))
         elif action == 'set-list':
             if key not in LIST_KEYS:
                 raise service.InvalidInput('不是列表配置项')
-            next_config = copy.deepcopy(current)
+            next_config = current.copy()
             next_config[key] = _pairs(data, key)
         else:
             raise service.InvalidInput('配置操作无效')
-        console.dictConsoleSwitch[bot] = next_config
-        try:
-            console.saveConsoleSwitch()
-        except Exception:
-            console.dictConsoleSwitch[bot] = old
-            raise
-        return copy.deepcopy(next_config)
+        if entry is not None:
+            entry.save(next_config)
+        else:
+            console.dictConsoleSwitch[bot] = next_config
+            try:
+                console.saveConsoleSwitch()
+            except Exception:
+                console.dictConsoleSwitch[bot] = current
+                raise
+        return copy.deepcopy(console.dictConsoleSwitch[bot])
+
+
+def _reload_config(entry):
+    # 热刷新与手动刷新采用同一校验策略，坏文件保留原值，绝不把旧缓存写回磁盘。
+    entry.refresh(immediate=True, force=True)
+    if entry.warning:
+        raise service.InvalidInput(entry.warning)
 
 
 def recover_modules(proc, bot, modules=None):
@@ -154,6 +170,13 @@ def _reply_defaults(proc, bot):
                 defaults.update({key: value for key, value in values.items() if isinstance(key, str) and isinstance(value, str)})
         except (ImportError, AttributeError):
             continue
+    get_defaults = getattr(service._core().msgCustomManager, 'getMsgCustomDefaults', None)
+    if callable(get_defaults):
+        # 恢复模块决定哪些词条可恢复，实际默认文本还须保留平台运行时补丁。
+        effective = get_defaults(bot)
+        for key in defaults:
+            if key in effective:
+                defaults[key] = effective[key]
     return defaults
 
 
@@ -163,66 +186,95 @@ def replies_snapshot(proc, bot):
         return copy.deepcopy(service._core().msgCustom.dictStrCustomDict.get(bot, {}))
 
 
-def replies_apply(proc, bot, action, data=None, key=None, value=None):
+def _save_legacy_replies(core, bot, values, updates):
+    custom = core.msgCustom
+    old = custom.dictStrCustomDict[bot]
+    old_updates = custom.dictStrCustomUpdateDict.get(bot)
+    custom.dictStrCustomDict[bot] = values
+    custom.dictStrCustomUpdateDict[bot] = updates
+    try:
+        core.msgCustomManager.saveMsgCustomByBotHash(bot)
+    except Exception:
+        custom.dictStrCustomDict[bot] = old
+        if old_updates is None:
+            custom.dictStrCustomUpdateDict.pop(bot, None)
+        else:
+            custom.dictStrCustomUpdateDict[bot] = old_updates
+        raise
+
+
+def replies_apply(proc, bot, action, data=None, key=None, value=None, expected=None, revision=None):
     service._check_account(proc, bot, False)
-    with service.LOCK:
+    with service.LOCK, service._io_lock():
         core = service._core()
         current = core.msgCustom.dictStrCustomDict.get(bot)
         if not isinstance(current, dict):
             raise service.InvalidInput('此账号没有回复词')
-        updates = core.msgCustom.dictStrCustomUpdateDict.setdefault(bot, {})
-        old, old_updates = copy.deepcopy(current), copy.deepcopy(updates)
-        defaults = _reply_defaults(proc, bot)
-        custom_existing = {name: text for name, text in current.items() if name not in defaults}
-        if action == 'import':
-            incoming = _json_dict(data, '回复词')
-            if any(not isinstance(k, str) or len(k) > 200 or not isinstance(v, str) or len(v) > 20000 for k, v in incoming.items()):
-                raise service.InvalidInput('回复词键或内容格式无效')
-            next_values = {**defaults, **custom_existing}
-            next_values.update(incoming)
-            next_updates = {**custom_existing, **incoming}
-        elif action == 'reset':
-            next_values = {**defaults, **custom_existing}
-            next_updates = custom_existing
-        elif action == 'reload':
-            path = _data_file(bot, 'customReply.json')
-            incoming = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {}
-            _json_dict(incoming, '回复词')
-            if any(not isinstance(k, str) or not isinstance(v, str) or len(v) > 20000 for k, v in incoming.items()):
-                raise service.InvalidInput('回复词文件格式无效')
-            next_values = {**defaults, **custom_existing}
-            next_values.update(incoming)
-            next_updates = {**custom_existing, **incoming}
+        manager = core.msgCustomManager
+        reload_replies = getattr(manager, 'reloadMsgCustomByBotHash', None)
+        if action == 'reload' and callable(reload_replies):
+            return reload_replies(bot)
+        commit = getattr(manager, 'commitMsgCustomByBotHash', None)
+        updates = core.msgCustom.dictStrCustomUpdateDict.get(bot, {})
+        if action in ('import', 'reset', 'reload'):
+            if action != 'reload' and revision is not None:
+                service._check_expected(service._revision(updates), revision)
+            defaults = _reply_defaults(proc, bot)
+            # 没有选作恢复来源的模块仅保留已有覆盖，不将整份有效词典固化进文件。
+            source = updates if callable(commit) else current
+            changes = {name: text for name, text in source.items() if name not in defaults}
+            if action == 'import':
+                incoming = _json_dict(data, '回复词')
+                if any(not isinstance(k, str) or len(k) > 200 or not isinstance(v, str) or len(v) > 20000
+                       for k, v in incoming.items()):
+                    raise service.InvalidInput('回复词键或内容格式无效')
+                changes.update(incoming)
+            elif action == 'reload':
+                path = _data_file(bot, 'customReply.json')
+                incoming = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {}
+                _json_dict(incoming, '回复词')
+                if any(not isinstance(v, str) or len(v) > 20000 for v in incoming.values()):
+                    raise service.InvalidInput('回复词文件格式无效')
+                changes.update(incoming)
+            if not callable(commit):
+                values = {**defaults, **changes}
         elif action == 'add':
-            if not isinstance(key, str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,199}', key) or key in current or not isinstance(value, str) or len(value) > 20000:
+            if (not isinstance(key, str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,199}', key)
+                    or key in current or not isinstance(value, str) or len(value) > 20000):
                 raise service.InvalidInput('自定义回复键或内容无效')
-            next_values = dict(current, **{key: value})
-            next_updates = dict(updates, **{key: value})
+            changes = {**updates, key: value}
+            if not callable(commit):
+                values = {**current, key: value}
         elif action == 'delete':
+            service._check_expected(current.get(key), expected)
+            get_defaults = getattr(manager, 'getMsgCustomDefaults', None)
+            defaults = get_defaults(bot) if callable(get_defaults) else _reply_defaults(proc, bot)
             if key not in current or key in defaults:
                 raise service.InvalidInput('只能删除自定义回复词')
-            next_values = dict(current)
-            next_updates = dict(updates)
-            next_values.pop(key)
-            next_updates.pop(key, None)
+            changes = updates.copy()
+            changes.pop(key, None)
+            if not callable(commit):
+                values = current.copy()
+                del values[key]
         else:
             raise service.InvalidInput('回复词操作无效')
-        core.msgCustom.dictStrCustomDict[bot] = next_values
-        core.msgCustom.dictStrCustomUpdateDict[bot] = next_updates
-        try:
-            core.msgCustomManager.saveMsgCustomByBotHash(bot)
-        except Exception:
-            core.msgCustom.dictStrCustomDict[bot] = old
-            core.msgCustom.dictStrCustomUpdateDict[bot] = old_updates
-            raise
-        return copy.deepcopy(next_values)
+        if callable(commit):
+            return commit(bot, changes)
+        _save_legacy_replies(core, bot, values, changes)
+        return core.msgCustom.dictStrCustomDict[bot].copy()
 
 
-def backup_apply(proc, action, data=None, key=None):
+def backup_apply(proc, action, data=None, key=None, expected=None):
     if not service._master_installed(proc):
         raise service.InvalidInput('需要 OlivaDiceMaster 才能管理备份')
-    with service.LOCK:
-        console = service._core().console
+    with service.LOCK, service._io_lock():
+        core = service._core()
+        console = core.console
+        if action == 'reload':
+            entry = service._config_entry(core, 'backup', 'unity')
+            if entry is not None:
+                _reload_config(entry)
+                return service.backup(proc)
         current = console.dictBackupConfig.get('unity', {})
         template = copy.deepcopy(console.dictBackupConfigTemplate['default'])
         if not template.get('startDate'):
@@ -243,8 +295,9 @@ def backup_apply(proc, action, data=None, key=None):
         else:
             raise service.InvalidInput('备份操作无效')
         # Use the same validation as the ordinary backup form.
-        validated = service.set_backup(proc, {name: next_values.get(name) for name in ('isBackup', 'startDate', 'passDay', 'backupTime', 'maxBackupCount')})
-        return validated
+        fields = ('isBackup', 'startDate', 'passDay', 'backupTime', 'maxBackupCount')
+        return service.set_backup(proc, {name: next_values.get(name) for name in fields},
+                                  expected=None if action == 'reload' else expected)
 
 
 def master_command():

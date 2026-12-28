@@ -429,6 +429,79 @@ class WebUITest(unittest.TestCase):
         self.assertEqual(gui_parity.recover_modules(proc, 'bot-1', ['OlivaDiceCore']), ['OlivaDiceCore'])
         self.assertEqual(gui_parity.master_command(), '.master test-key')
 
+    def test_stale_forms_cannot_replace_published_changes(self):
+        proc = FakeProc()
+        bot = 'bot-1'
+        config = gui_parity.config_snapshot(proc, bot)
+        settings = service.backup(proc)['settings']
+        replies = service.reply_list(proc, bot)
+        docs = service.help_doc_list(proc, bot)
+        service.set_switch(proc, bot, 'globalEnable', 0)
+        service.set_backup(proc, {**settings, 'passDay': 2})
+        service.set_reply(proc, bot, 'strHello', '新版回复')
+        service.set_help_doc(proc, bot, 'default', '新版帮助')
+        changes = [
+            ('switches', dict(key='globalEnable', value=1, expected=1)),
+            ('config', dict(action='reset', expected=config)),
+            ('backup', dict(settings=settings, expected=settings)),
+            ('backup/manage', dict(action='reset', expected=settings)),
+            ('replies', dict(key='strHello', value='旧版回复', expected='你好')),
+            ('replies/manage', dict(action='reset', revision=replies['revision'])),
+            ('help', dict(key='default', action='delete', expected='帮助')),
+            ('help/manage', dict(action='import', data={'default': '旧版帮助'}, revision=docs['revision'])),
+        ]
+        for route, payload in changes:
+            with self.subTest(route=route), self.assertRaisesRegex(service.InvalidInput, '刷新'):
+                bridge.request(proc, {'method': 'POST', 'path': '/api/' + route, 'data': {'bot': bot, **payload}})
+        self.assertEqual(gui_parity.config_snapshot(proc, bot)['globalEnable'], 0)
+        self.assertEqual(service.backup(proc)['settings']['passDay'], 2)
+        self.assertEqual(service.reply_item(proc, bot, 'strHello')['value'], '新版回复')
+        self.assertEqual(service.help_doc_item(proc, bot, 'default')['value'], '新版帮助')
+
+    def test_single_reply_save_cannot_advance_a_stale_batch_revision(self):
+        proc = FakeProc()
+        bot = 'bot-1'
+        initial = service.reply_list(proc, bot)['revision']
+        gui_parity.replies_apply(proc, bot, 'add', key='strOther', value='另一个窗口')
+        payload = {'bot': bot, 'key': 'strHello', 'expected': '你好', 'value': '新回复', 'revision': initial}
+        for action in ('save', 'reset'):
+            with self.subTest(action=action), self.assertRaisesRegex(service.InvalidInput, '刷新'):
+                bridge.request(proc, {'method': 'POST', 'path': '/api/replies', 'data': {**payload, 'action': action}})
+        self.assertEqual(service.reply_item(proc, bot, 'strHello')['value'], '你好')
+        payload['revision'] = service.reply_list(proc, bot)['revision']
+        result = bridge.request(proc, {'method': 'POST', 'path': '/api/replies', 'data': payload})
+        self.assertEqual(result['revision'], service.reply_list(proc, bot)['revision'])
+        self.assertEqual(service.reply_item(proc, bot, 'strOther')['value'], '另一个窗口')
+
+    def test_generated_help_is_read_only_while_it_masks_an_override(self):
+        proc = FakeProc()
+        bot = 'bot-1'
+        key = '扩展牌堆 sample'
+        service.set_help_doc(proc, bot, key, '原始覆盖')
+        self.fake.drawCard.deckHelp = lambda *_: {key: '派生列表'}
+        self.fake.helpDocData.dictHelpDoc[bot][key] = '派生列表'
+        self.assertTrue(service.help_doc_list(proc, bot, selected=key)['selectedItem']['readOnly'])
+        self.assertTrue(service.help_doc_item(proc, bot, key)['readOnly'])
+        with self.assertRaisesRegex(service.InvalidInput, '自动生成'):
+            service.set_help_doc(proc, bot, key, '无效覆盖')
+        with self.assertRaisesRegex(service.InvalidInput, '自动生成'):
+            service.set_help_doc(proc, bot, key, delete=True)
+        with self.assertRaisesRegex(service.InvalidInput, '自动生成'):
+            service.import_help_docs(proc, bot, {'other': '不应写入', key: '无效覆盖'})
+        self.assertEqual(service.export_help_docs(proc, bot), {key: '原始覆盖'})
+        self.fake.drawCard.deckHelp = lambda *_: {}
+        self.assertEqual(service.set_help_doc(proc, bot, key, '新覆盖'), '新覆盖')
+
+    def test_failed_help_import_does_not_leak_partial_updates(self):
+        proc = FakeProc()
+        bot = 'bot-1'
+        service.set_help_doc(proc, bot, 'default', '原先帮助')
+        with patch.object(self.fake.helpDoc, 'saveHelpDocByBotHash', side_effect=PermissionError):
+            with self.assertRaises(PermissionError):
+                service.import_help_docs(proc, bot, {'default': '不应生效', 'extra': '未保存'})
+        self.assertEqual(service.export_help_docs(proc, bot), {'default': '原先帮助'})
+        self.assertEqual(self.fake.helpDocData.dictHelpDoc[bot], {'default': '原先帮助'})
+
     def test_deck_file_scope_and_zip_path_validation(self):
         proc = FakeProc()
         deck_management.install_file(proc, 'bot-1', 'classic', 'mydeck.json', b'{"A":["B"]}')
@@ -1380,6 +1453,10 @@ class WebUITest(unittest.TestCase):
         self.assertEqual(added['value']['count'], 16)
         self.assertEqual(len(added['value']['words']), 5)
         self.assertEqual(added['value']['report']['success'], 1)
+        with self.assertRaisesRegex(service.InvalidInput, '刷新'):
+            bridge.request(proc, {'method': 'POST', 'path': '/api/censor',
+                                  'data': {'bot': 'unity', 'action': 'clear', 'revision': clist['revision']}})
+        self.assertIn('新词', service.export_censors(proc, 'unity'))
 
         # ChanceCustom list + rule + rule-keys
         chance = types.ModuleType('ChanceCustom')

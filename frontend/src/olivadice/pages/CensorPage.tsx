@@ -22,6 +22,7 @@ import {
 export type CensorFileSummary = { name: string; count: number };
 
 export type CensorListState = {
+  revision: string;
   scope: string;
   count: number;
   filtered: number;
@@ -265,6 +266,7 @@ export function CensorPage({ token, bot, notify }: Props) {
 
   const compactParams = (overrideQuery = debouncedQuery, overridePage = page) => ({
     compact: true,
+    revision: state?.revision,
     q: overrideQuery,
     page: overridePage,
     pageSize: PAGE_SIZE,

@@ -400,6 +400,7 @@ export const zhCN = {
   'help.keyLabel': '词条名称',
   'help.keyPlaceholder': '例如：跑团规则',
   'help.contentLabel': '帮助内容',
+  'help.generated': '此帮助词条由牌堆自动生成，不能直接修改',
   'help.save': '保存词条',
   'help.selectEmpty': '选择或新增帮助词条',
   'help.discardConfirm': '当前词条尚未保存，确定放弃修改吗？',
@@ -582,6 +583,7 @@ export type SwitchSectionKey = keyof typeof switchSections;
 
 export const switchLabels = {
   globalEnable: '全局开关',
+  initLazyLoad: '启动时按需加载',
   userConfigCount: '用户记录刷写计数',
   pulseInterval: '心跳间隔（秒）',
   autoAcceptGroupAdd: '自动同意入群邀请',
@@ -619,6 +621,7 @@ export const switchNotes = {
   globalEnable: '全局开关\n当前版本无用，通常不需要调整',
   forceMarkdownReply:
     '是否使用markdown回复词\n0关，1开，默认0。\n打开后 OlivaDiceCore 的全部回复在 QQ 官方机器人上走 markdown，原有保护保留。\n仅 QQ 官方机器人有效，其它平台仍是纯文本。',
+  initLazyLoad: '仅全局生效，修改后下次插件重载时应用。',
   userConfigCount: '用户记录刷写循环计数器，通常不需要调整',
   pulseInterval: '心跳上报频率，通常不需要调整',
   autoAcceptGroupAdd: '自动同意群邀请\n 0 不自动同意\n 1 自动同意',
@@ -735,6 +738,7 @@ export const backendExact = {
   '帮助文档必须是 JSON 对象': '帮助文档必须是 JSON 对象',
   帮助文档条目过多: '帮助文档条目过多',
   帮助词条格式无效: '帮助词条格式无效',
+  '此帮助词条由牌堆自动生成，不能直接修改': '此帮助词条由牌堆自动生成，不能直接修改',
   只能删除自定义词条: '只能删除自定义词条',
   牌堆模块未加载: '牌堆模块未加载',
   敏感词模块未加载: '敏感词模块未加载',

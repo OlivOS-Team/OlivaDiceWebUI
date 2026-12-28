@@ -190,43 +190,46 @@ def _post(proc, path, data):
     if not isinstance(bot_hash, str):
         raise service.InvalidInput('请选择账号')
     if path == '/api/switches':
-        result = service.set_switch(proc, bot_hash, data.get('key'), data.get('value'))
+        result = service.set_switch(proc, bot_hash, data.get('key'), data.get('value'),
+                                    expected=data.get('expected'))
     elif path == '/api/replies':
-        result = service.set_reply(proc, bot_hash, data.get('key'), data.get('value'),
-                                   data.get('action') == 'reset')
+        return service.reply_update(proc, bot_hash, data)
     elif path == '/api/masters':
-        result = service.change_master(proc, bot_hash, data.get('action'), data.get('id'))
+        result = service.change_master(proc, bot_hash, data.get('action'), data.get('id'),
+                                       expected=data.get('expected'))
     elif path == '/api/relations':
         result = service.change_relation(proc, data.get('action'), data.get('slave'), data.get('master'))
     elif path == '/api/help':
         result = service.set_help_doc(
             proc, bot_hash, data.get('key'), data.get('value'),
-            data.get('action') == 'delete', bool(data.get('create')))
+            data.get('action') == 'delete', bool(data.get('create')), expected=data.get('expected'))
     elif path == '/api/censor':
         result = service.set_censor(
             proc, bot_hash, data.get('action'), data.get('word'), data.get('words'),
-            compact=bool(data.get('compact')),
+            compact=bool(data.get('compact')), revision=data.get('revision'),
             query=data.get('q', ''),
             page=data.get('page', 1),
             page_size=data.get('pageSize', 100))
     elif path == '/api/help/manage':
         if data.get('action') != 'import':
             raise service.InvalidInput('帮助文档操作无效')
-        result = service.import_help_docs(proc, bot_hash, data.get('data'))
+        result = service.import_help_docs(proc, bot_hash, data.get('data'), revision=data.get('revision'))
     elif path == '/api/decks/reload':
         result = service.reload_decks(proc)
     elif path == '/api/backup':
-        result = service.set_backup(proc, data.get('settings'))
+        result = service.set_backup(proc, data.get('settings'), expected=data.get('expected'))
     elif path == '/api/config':
-        result = gui_parity.config_apply(proc, bot_hash, data.get('action'), data.get('data'),
-                                         data.get('key'))
+        result = gui_parity.config_apply(
+            proc, bot_hash, data.get('action'), data.get('data'), data.get('key'), expected=data.get('expected'))
     elif path == '/api/replies/manage':
-        result = gui_parity.replies_apply(proc, bot_hash, data.get('action'), data.get('data'),
-                                          data.get('key'), data.get('value'))
+        result = gui_parity.replies_apply(
+            proc, bot_hash, data.get('action'), data.get('data'), data.get('key'), data.get('value'),
+            expected=data.get('expected'), revision=data.get('revision'))
     elif path == '/api/recover-modules':
         result = gui_parity.recover_modules(proc, bot_hash, data.get('modules'))
     elif path == '/api/backup/manage':
-        result = gui_parity.backup_apply(proc, data.get('action'), data.get('data'), data.get('key'))
+        result = gui_parity.backup_apply(
+            proc, data.get('action'), data.get('data'), data.get('key'), expected=data.get('expected'))
     elif path == '/api/account/copy':
         result = gui_parity.account_copy(proc, data.get('source'), data.get('target'))
     elif path == '/api/deck-files/delete':

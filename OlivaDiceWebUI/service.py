@@ -1,7 +1,7 @@
 """Validated, narrow access to the live OlivaDiceCore state."""
 
-import copy
 import datetime
+import hashlib
 import importlib
 import importlib.util
 import json
@@ -11,6 +11,7 @@ import re
 import sys
 import threading
 import time
+from contextlib import nullcontext
 from pathlib import Path
 
 from . import reply_fields
@@ -29,6 +30,7 @@ SWITCH_NOTES = json.loads(Path(__file__).with_name('switch_notes.json').read_tex
 # OlivaDiceCore.console.dictConsoleSwitchTemplate rather than duplicating state.
 SWITCHES = {
     'globalEnable': ('运行', '全局开关', 0, 1, ''),
+    'initLazyLoad': ('运行', '启动时按需加载', 0, 1, '仅全局生效，修改后下次插件重载时应用。'),
     'userConfigCount': ('运行', '用户记录刷写计数', 1, 100000, ''),
     'pulseInterval': ('运行', '心跳间隔（秒）', 1, 86400, ''),
     'autoAcceptGroupAdd': ('接入', '自动同意入群邀请', 0, 1, ''),
@@ -70,6 +72,28 @@ def _core():
     return OlivaDiceCore
 
 
+def _io_lock():
+    # WebUI 先持有 LOCK，再进入 Core 的共享可重入锁；旧版仅使用 LOCK。
+    return getattr(getattr(_core(), 'lazyDataStore', None), 'ioLock', None) or nullcontext()
+
+
+def _config_entry(core, name, bot):
+    get = getattr(getattr(core, 'configCache', None), 'get', None)
+    return get(name, bot) if callable(get) else None
+
+
+def _check_expected(current, expected):
+    # 旧调用方不传原值；新页面即使遇到已发布到内存的外部修改，也不能覆盖它。
+    if expected is not None and current != expected:
+        raise InvalidInput('配置已被其他窗口修改，请刷新后重试')
+
+
+def _revision(values):
+    # 分页管理页只对可编辑的覆盖层计算版本，无需把整份内容发回浏览器。
+    raw = json.dumps(values, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+    return hashlib.sha256(raw).hexdigest()[:20]
+
+
 def _bots(proc):
     return proc.Proc_data.get('bot_info_dict', {})
 
@@ -105,6 +129,15 @@ def _ensure_help_loaded(core, bot_hash):
     custom = data.dictHelpDocDefault.get(bot_hash)
     if isinstance(values, dict) and isinstance(custom, dict):
         return
+    refresh = getattr(getattr(core, 'helpDoc', None), 'refreshHelp', None)
+    if callable(refresh):
+        with _io_lock():
+            # 仅装入此前未加载的离线主账号，不能提前消费全局扩展变更。
+            try:
+                refresh((bot_hash,), (), force=True, replace=True)
+            except ValueError as exc:
+                raise InvalidInput(str(exc)) from exc
+        return
     template = getattr(data, 'dictHelpDocTemp', None)
     loaded_values = dict(template) if isinstance(template, dict) else {}
     loaded_custom = {}
@@ -123,14 +156,18 @@ def _ensure_help_loaded(core, bot_hash):
         data.dictHelpDocDefault[bot_hash] = loaded_custom
 
 
-def _save_value(mapping, key, value, save):
-    old = copy.deepcopy(mapping[key])
-    mapping[key] = value
-    try:
-        save()
-    except Exception:
-        mapping[key] = old
-        raise
+def _save_switch(console, bot, values, key, value):
+    commit = getattr(console, 'commitConsoleSwitch', None)
+    if callable(commit):
+        commit(bot, key, value, expected=values)
+    else:
+        old = values[key]
+        values[key] = value
+        try:
+            console.saveConsoleSwitch()
+        except Exception:
+            values[key] = old
+            raise
     return value
 
 
@@ -353,11 +390,11 @@ def switches(proc, bot_hash):
         return result
 
 
-def set_switch(proc, bot_hash, key, value):
+def set_switch(proc, bot_hash, key, value, expected=None):
     _check_account(proc, bot_hash)
     if type(value) is not int:
         raise InvalidInput('设置值必须是整数')
-    with LOCK:
+    with LOCK, _io_lock():
         console = _core().console
         values = console.dictConsoleSwitch.get(bot_hash, {})
         if key not in values or type(values[key]) is not int:
@@ -365,7 +402,8 @@ def set_switch(proc, bot_hash, key, value):
         minimum, maximum = (SWITCHES[key][2:4] if key in SWITCHES else (-2147483648, 2147483647))
         if not minimum <= value <= maximum:
             raise InvalidInput('设置值超出允许范围')
-        return _save_value(values, key, value, console.saveConsoleSwitch)
+        _check_expected(values[key], expected)
+        return _save_switch(console, bot_hash, values, key, value)
 
 
 def replies(proc, bot_hash, reply_registry=None):
@@ -435,7 +473,9 @@ def reply_list(proc, bot_hash, query='', status='all', page=1, page_size=100,
     q = query.lower() if isinstance(query, str) else ''
     with LOCK:
         core = _core()
-        values = core.msgCustom.dictStrCustomDict.get(bot_hash, {})
+        with _io_lock():
+            values = core.msgCustom.dictStrCustomDict.get(bot_hash, {})
+            updates = core.msgCustom.dictStrCustomUpdateDict.get(bot_hash, {})
         from . import gui_parity
         defaults = gui_parity._reply_defaults(proc, bot_hash)
         registry = reply_registry if reply_registry is not None else reply_fields.REGISTRY
@@ -489,6 +529,7 @@ def reply_list(proc, bot_hash, query='', status='all', page=1, page_size=100,
         )
         return {
             'total': total,
+            'revision': _revision(updates),
             'filtered': len(matched),
             'page': current_page,
             'pageCount': page_count,
@@ -515,45 +556,57 @@ def reply_item(proc, bot_hash, key, reply_registry=None):
         return _reply_entry(key, value, defaults, registry, available)
 
 
-def set_reply(proc, bot_hash, key, value=None, reset=False):
+def reply_update(proc, bot_hash, data):
+    with LOCK, _io_lock():
+        revision = data.get('revision')
+        value = set_reply(proc, bot_hash, data.get('key'), data.get('value'), data.get('action') == 'reset',
+                          expected=data.get('expected'), revision=revision)
+        result = {'value': value}
+        # 不能为只校验单个键的旧请求签发包含其他窗口改动的列表版本。
+        if revision is not None:
+            result['revision'] = _revision(_core().msgCustom.dictStrCustomUpdateDict.get(bot_hash, {}))
+        return result
+
+
+def set_reply(proc, bot_hash, key, value=None, reset=False, expected=None, revision=None):
     _check_account(proc, bot_hash, False)
     if not isinstance(key, str) or (not reset and not isinstance(value, str)):
         raise InvalidInput('回复键和值必须是文本')
     if not reset and len(value) > 20000:
         raise InvalidInput('回复内容过长')
-    with LOCK:
+    with LOCK, _io_lock():
         core = _core()
         current = core.msgCustom.dictStrCustomDict.get(bot_hash, {})
         if key not in current or not isinstance(current[key], str):
             raise InvalidInput('回复键不存在')
-        changes = core.msgCustom.dictStrCustomUpdateDict.setdefault(bot_hash, {})
-        original = current[key]
-        old_changes = changes.copy()
+        _check_expected(current[key], expected)
+        updates = core.msgCustom.dictStrCustomUpdateDict.get(bot_hash, {})
+        if revision is not None:
+            _check_expected(_revision(updates), revision)
+        from . import gui_parity
+        default = gui_parity._reply_defaults(proc, bot_hash).get(key)
         if reset:
-            from . import gui_parity
-            default = gui_parity._reply_defaults(proc, bot_hash).get(key)
             if not isinstance(default, str):
                 raise InvalidInput('此回复没有可恢复的默认值')
-            current[key] = default
+            value = default
+        commit = getattr(core.msgCustomManager, 'commitMsgCustomByBotHash', None)
+        changes = updates.copy()
+        if value == default:
             changes.pop(key, None)
         else:
+            changes[key] = value
+        if callable(commit):
+            commit(bot_hash, changes)
+        else:
+            # 老 Core 的单条保存需保留调用方已持有的有效词典引用。
+            original = current[key]
             current[key] = value
-            from . import gui_parity
-            default = gui_parity._reply_defaults(proc, bot_hash).get(key)
-            if isinstance(default, str) and value == default:
-                # Saving the default text leaves the overwrite layer, exactly like an
-                # explicit reset, so customReply.json only stores real deviations.
-                changes.pop(key, None)
-            else:
-                changes[key] = value
-        try:
-            core.msgCustomManager.saveMsgCustomByBotHash(bot_hash)
-        except Exception:
-            current[key] = original
-            changes.clear()
-            changes.update(old_changes)
-            raise
-        return current[key]
+            try:
+                gui_parity._save_legacy_replies(core, bot_hash, current, changes)
+            except Exception:
+                current[key] = original
+                raise
+        return core.msgCustom.dictStrCustomDict[bot_hash][key]
 
 
 def masters(proc, bot_hash):
@@ -564,23 +617,25 @@ def masters(proc, bot_hash):
                 if isinstance(pair, (list, tuple)) and len(pair) == 2]
 
 
-def change_master(proc, bot_hash, action, master_id):
+def change_master(proc, bot_hash, action, master_id, expected=None):
     _check_account(proc, bot_hash, False)
     if (action not in ('add', 'remove') or not isinstance(master_id, str)
             or not re.fullmatch(r'[A-Za-z0-9]{1,32}', master_id)):
         raise InvalidInput('请输入有效的骰主 ID（1 至 32 位字母或数字）')
-    with LOCK:
+    with LOCK, _io_lock():
         console = _core().console
         values = console.dictConsoleSwitch.get(bot_hash, {})
         if not isinstance(values.get('masterList'), list):
             raise InvalidInput('此账号没有骰主列表')
+        if expected is not None:
+            _check_expected(masters(proc, bot_hash), expected)
         existing = [pair for pair in values['masterList']
                     if not isinstance(pair, (list, tuple)) or not pair or str(pair[0]) != master_id]
         if action == 'add':
             info = _bots(proc)[bot_hash]
             platform = str((getattr(info, 'platform', {}) or {}).get('platform', ''))
             existing.append([master_id, platform])
-        _save_value(values, 'masterList', existing, console.saveConsoleSwitch)
+        _save_switch(console, bot_hash, values, 'masterList', existing)
         return masters(proc, bot_hash)
 
 
@@ -609,7 +664,7 @@ def change_relation(proc, action, slave, master=None):
         raise InvalidInput('账号关系操作无效')
     if not _master_installed(proc):
         raise InvalidInput('需要 OlivaDiceMaster 才能管理账号关系')
-    with LOCK:
+    with LOCK, _io_lock():
         if action == 'link':
             known = set(relations(proc)['accountHashes'])
             if (not isinstance(slave, str) or not isinstance(master, str)
@@ -619,8 +674,8 @@ def change_relation(proc, action, slave, master=None):
                 raise InvalidInput('主从账号不能相同')
         if action == 'unlink':
             if not isinstance(slave, str) or not slave or not any(
-                    isinstance(slaves, list) and slave in slaves
-                    for slaves in _core().console.getAllAccountRelations().values()):
+                    isinstance(slaves, list) and slave in slaves and (master is None or master == current_master)
+                    for current_master, slaves in _core().console.getAllAccountRelations().items()):
                 raise InvalidInput('账号关系不存在，请刷新后重试')
         import OlivaDiceMaster
         if action == 'link':
@@ -642,13 +697,29 @@ def _help_store(core, bot_hash):
     custom = data.dictHelpDocDefault.setdefault(bot_hash, {})
     if not isinstance(values, dict) or not isinstance(custom, dict):
         raise InvalidInput('帮助文档数据无效')
-    return data, help_mod, values, custom
+    return values, custom
 
 
-def _save_help_docs(help_mod, bot_hash):
-    save = getattr(help_mod, 'saveHelpDocByBotHash', None)
-    if callable(save):
-        save(bot_hash)
+def _save_help_docs(core, bot_hash, updates):
+    # 管理页编辑选中的账号，不走消息命令的主从重定向。
+    commit = getattr(core.helpDoc, 'commitHelpDocByBotHash', None)
+    if callable(commit):
+        return commit(bot_hash, updates)
+    data = core.helpDocData
+    previous = data.dictHelpDocDefault[bot_hash]
+    data.dictHelpDocDefault[bot_hash] = updates
+    try:
+        save = getattr(core.helpDoc, 'saveHelpDocByBotHash', None)
+        if callable(save):
+            save(bot_hash)
+    except Exception:
+        data.dictHelpDocDefault[bot_hash] = previous
+        raise
+    values = data.dictHelpDoc[bot_hash]
+    for key in previous.keys() - updates.keys():
+        values.pop(key, None)
+    values.update((key, value) for key, value in updates.items() if previous.get(key) != value)
+    return updates.copy()
 
 
 def _read_help_dir(directory):
@@ -698,6 +769,9 @@ def _merge_help_files(defaults, directory):
 
 
 def _help_defaults(core, bot_hash):
+    defaults = getattr(getattr(core, 'helpDoc', None), 'getHelpDocDefaults', None)
+    if callable(defaults):
+        return defaults(bot_hash)
     data = getattr(core, 'helpDocData', None)
     template = getattr(data, 'dictHelpDocTemp', None) if data is not None else None
     defaults = {key: value for key, value in template.items()
@@ -708,11 +782,18 @@ def _help_defaults(core, bot_hash):
     return defaults
 
 
-def _help_entry(key, value, custom, defaults):
-    default = defaults.get(key)
+def _deck_help(core, bot_hash):
+    # 与 Core.rebuildHelp 使用同一来源，包含从账号的列表模式和主账号的牌堆索引。
+    derive = getattr(getattr(core, 'drawCard', None), 'deckHelp', None)
+    return derive(bot_hash, _content_hash(core, bot_hash)) if callable(derive) else {}
+
+
+def _help_entry(key, value, custom, defaults, derived):
+    default = derived.get(key, defaults.get(key))
     default = default if isinstance(default, str) else None
     return {
         'key': key, 'value': value, 'custom': key in custom,
+        'readOnly': key in derived,
         'modified': default is None or value != default, 'default': default,
     }
 
@@ -724,9 +805,11 @@ def help_docs(proc, bot_hash):
         data = getattr(core, 'helpDocData', None)
         if data is None:
             return []
-        _ensure_help_loaded(core, bot_hash)
-        values = data.dictHelpDoc.get(bot_hash, {})
-        custom = data.dictHelpDocDefault.get(bot_hash, {})
+        with _io_lock():
+            _ensure_help_loaded(core, bot_hash)
+            values = data.dictHelpDoc.get(bot_hash, {})
+            custom = data.dictHelpDocDefault.get(bot_hash, {})
+            derived = _deck_help(core, bot_hash)
         if not isinstance(values, dict):
             return []
         if not isinstance(custom, dict):
@@ -736,7 +819,7 @@ def help_docs(proc, bot_hash):
         for key, value in values.items():
             if not isinstance(key, str) or not isinstance(value, str):
                 continue
-            result.append(_help_entry(key, value, custom, defaults))
+            result.append(_help_entry(key, value, custom, defaults, derived))
         return result
 
 
@@ -752,9 +835,11 @@ def help_doc_list(proc, bot_hash, query='', status='all', page=1, page_size=100,
         if data is None:
             return {'total': 0, 'shown': 0, 'page': 1, 'pageCount': 1,
                     'truncated': False, 'items': [], 'selectedItem': None}
-        _ensure_help_loaded(core, bot_hash)
-        values = data.dictHelpDoc.get(bot_hash, {})
-        custom = data.dictHelpDocDefault.get(bot_hash, {})
+        with _io_lock():
+            _ensure_help_loaded(core, bot_hash)
+            values = data.dictHelpDoc.get(bot_hash, {})
+            custom = data.dictHelpDocDefault.get(bot_hash, {})
+            derived = _deck_help(core, bot_hash)
         if not isinstance(values, dict):
             return {'total': 0, 'shown': 0, 'page': 1, 'pageCount': 1,
                     'truncated': False, 'items': [], 'selectedItem': None}
@@ -767,7 +852,7 @@ def help_doc_list(proc, bot_hash, query='', status='all', page=1, page_size=100,
             if not isinstance(key, str) or not isinstance(value, str):
                 continue
             total += 1
-            default = defaults.get(key)
+            default = derived.get(key, defaults.get(key))
             builtin = isinstance(default, str)
             is_custom = key in custom
             modified = (not builtin) or value != default
@@ -799,11 +884,12 @@ def help_doc_list(proc, bot_hash, query='', status='all', page=1, page_size=100,
         elif items:
             selected_key = items[0]['key']
         selected_item = (
-            _help_entry(selected_key, values[selected_key], custom, defaults)
+            _help_entry(selected_key, values[selected_key], custom, defaults, derived)
             if selected_key else None
         )
         return {
             'total': total,
+            'revision': _revision(custom),
             'shown': len(matched),
             'page': current_page,
             'pageCount': page_count,
@@ -822,19 +908,25 @@ def help_doc_item(proc, bot_hash, key):
         data = getattr(core, 'helpDocData', None)
         if data is None:
             raise InvalidInput('帮助文档未加载')
-        _ensure_help_loaded(core, bot_hash)
-        values = data.dictHelpDoc.get(bot_hash, {})
-        custom = data.dictHelpDocDefault.get(bot_hash, {})
+        with _io_lock():
+            _ensure_help_loaded(core, bot_hash)
+            values = data.dictHelpDoc.get(bot_hash, {})
+            custom = data.dictHelpDocDefault.get(bot_hash, {})
+            derived = _deck_help(core, bot_hash)
         if not isinstance(values, dict) or not isinstance(values.get(key), str):
             raise InvalidInput('帮助词条不存在')
         if not isinstance(custom, dict):
             custom = {}
         defaults = _help_defaults(core, bot_hash)
-        return _help_entry(key, values[key], custom, defaults)
+        return _help_entry(key, values[key], custom, defaults, derived)
 
 
 def export_help_docs(proc, bot_hash):
-    return {item['key']: item['value'] for item in help_docs(proc, bot_hash) if item['custom']}
+    with LOCK, _io_lock():
+        _check_help_account(proc, bot_hash)
+        # 导出实际覆盖层，而不是遮住它的派生文本。
+        _, custom = _help_store(_core(), bot_hash)
+        return custom.copy()
 
 
 def _help_import_payload(data):
@@ -850,39 +942,46 @@ def _help_import_payload(data):
     return incoming
 
 
-def import_help_docs(proc, bot_hash, data):
+def import_help_docs(proc, bot_hash, data, revision=None):
     incoming = _help_import_payload(data)
-    _check_help_account(proc, bot_hash)
-    with LOCK:
-        _, help_mod, values, custom = _help_store(_core(), bot_hash)
+    with LOCK, _io_lock():
+        _check_help_account(proc, bot_hash)
+        core = _core()
+        _, custom = _help_store(core, bot_hash)
+        if revision is not None:
+            _check_expected(_revision(custom), revision)
+        derived = _deck_help(core, bot_hash)
+        updates = custom.copy()
         for key, value in incoming.items():
             name = key.strip()
-            custom[name] = value
-            values[name] = value
-        _save_help_docs(help_mod, bot_hash)
-        return dict(custom)
+            if name in derived:
+                raise InvalidInput('此帮助词条由牌堆自动生成，不能直接修改')
+            updates[name] = value
+        return _save_help_docs(core, bot_hash, updates)
 
 
-def set_help_doc(proc, bot_hash, key, value=None, delete=False, create=False):
-    _check_help_account(proc, bot_hash)
+def set_help_doc(proc, bot_hash, key, value=None, delete=False, create=False, expected=None):
     if not isinstance(key, str) or not key.strip() or len(key) > 100 or (not delete and (not isinstance(value, str) or len(value) > 20000)):
         raise InvalidInput('帮助词条格式无效')
-    with LOCK:
-        _, help_mod, values, custom = _help_store(_core(), bot_hash)
+    with LOCK, _io_lock():
+        _check_help_account(proc, bot_hash)
+        core = _core()
+        values, custom = _help_store(core, bot_hash)
         name = key.strip()
+        if name in _deck_help(core, bot_hash):
+            raise InvalidInput('此帮助词条由牌堆自动生成，不能直接修改')
+        _check_expected(values.get(name), expected)
         if delete:
             if name not in custom:
                 raise InvalidInput('只能删除自定义词条')
-            custom.pop(name, None)
-            values.pop(name, None)
-            _save_help_docs(help_mod, bot_hash)
-            return None
-        if create and name in values:
-            raise InvalidInput('词条已存在，请在列表中编辑')
-        custom[name] = value
-        values[name] = value
-        _save_help_docs(help_mod, bot_hash)
-        return value
+            updates = custom.copy()
+            del updates[name]
+        else:
+            if create and name in values:
+                raise InvalidInput('词条已存在，请在列表中编辑')
+            updates = {**custom, name: value}
+        _save_help_docs(core, bot_hash, updates)
+        return None if delete else value
 
 
 def _deck_aliases(name):
@@ -1033,6 +1132,7 @@ def censor_list(proc, bot_hash, query='', page=1, page_size=100):
             'filtered': len(matched),
             'page': current_page,
             'pageCount': page_count,
+            'revision': _revision(words),
             'words': list(page_words),
             'fromFileCount': len(from_files),
             'inheritedCount': len(set(module.getConfigList('unity')) - set(words)) if bot_hash != 'unity' else 0,
@@ -1077,13 +1177,15 @@ def censor_file(proc, bot_hash, name='', query='', page=1, page_size=100, limit=
 
 
 def set_censor(proc, bot_hash, action, word=None, words=None,
-               compact=False, query='', page=1, page_size=100):
+               compact=False, query='', page=1, page_size=100, revision=None):
     _check_account(proc, bot_hash)
     if action not in ('add', 'delete', 'replace', 'import', 'clear', 'reload'):
         raise InvalidInput('敏感词操作无效')
-    with LOCK:
+    with LOCK, _io_lock():
         module = _censor_mod()
         current = list(module.getConfigList(bot_hash))
+        if action != 'reload' and revision is not None:
+            _check_expected(_revision(current), revision)
         def _result(report=None):
             snapshot = (
                 censor_list(proc, bot_hash, query=query, page=page, page_size=page_size)
@@ -1095,11 +1197,14 @@ def set_censor(proc, bot_hash, action, word=None, words=None,
         if action == 'reload':
             try:
                 module.reloadConfigList(bot_hash)
-                if hasattr(module, 'reloadCensorFiles'):
-                    module.reloadCensorFiles(bot_hash)
+                try:
+                    if hasattr(module, 'reloadCensorFiles'):
+                        module.reloadCensorFiles(bot_hash)
+                finally:
+                    # 文本库损坏时仍须让已重载的自定义词与匹配器保持一致。
+                    module.rebuildCensorByHash(bot_hash)
             except ValueError as error:
-                raise InvalidInput(str(error))
-            module.rebuildCensorByHash(bot_hash)
+                raise InvalidInput(str(error)) from error
             return _result()
         if action == 'clear':
             module.setConfigList(bot_hash, [])
@@ -1164,7 +1269,7 @@ def backup(proc):
                 ('isBackup', 'startDate', 'passDay', 'backupTime', 'maxBackupCount')}}
 
 
-def set_backup(proc, settings):
+def set_backup(proc, settings, expected=None):
     if not _master_installed(proc):
         raise InvalidInput('需要安装 OlivaDiceMaster 才能启用备份')
     if not isinstance(settings, dict):
@@ -1186,11 +1291,18 @@ def set_backup(proc, settings):
         raise InvalidInput('开始日期无效') from None
     if not isinstance(settings['backupTime'], str) or not re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d', settings['backupTime']):
         raise InvalidInput('备份时间格式应为 HH:MM:SS')
-    with LOCK:
-        console = _core().console
+    with LOCK, _io_lock():
+        core = _core()
+        console = core.console
         values = console.dictBackupConfig.get('unity', {})
         if not values:
             raise InvalidInput('备份模块尚未初始化')
+        if expected is not None:
+            _check_expected({key: values.get(key) for key in required}, expected)
+        entry = _config_entry(core, 'backup', 'unity')
+        if entry is not None:
+            entry.save({**values, **settings})
+            return backup(proc)
         old = values.copy()
         values.update(settings)
         try:

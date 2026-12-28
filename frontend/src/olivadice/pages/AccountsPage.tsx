@@ -134,6 +134,7 @@ export function AccountsPage({ token, bot, accounts, selectBot, notify }: Props)
         bot: requestBot,
         action,
         id,
+        expected: masters,
       });
       notify(action === 'add' ? t('accounts.masters.added') : t('accounts.masters.removed'), {
         kind: 'success',
@@ -265,7 +266,7 @@ export function AccountsPage({ token, bot, accounts, selectBot, notify }: Props)
     }
   };
 
-  const unlink = async (slave: string) => {
+  const unlink = async (slave: string, master: string) => {
     if (
       await confirm(t('accounts.relations.unlinkConfirm'), {
         confirmLabel: t('accounts.relations.unlink'),
@@ -273,7 +274,7 @@ export function AccountsPage({ token, bot, accounts, selectBot, notify }: Props)
       })
     ) {
       if (!mountedRef.current) return;
-      await changeRelation('unlink', slave);
+      await changeRelation('unlink', slave, master);
     }
   };
 
@@ -519,7 +520,7 @@ export function AccountsPage({ token, bot, accounts, selectBot, notify }: Props)
                       variant="ghost"
                       className="ml-auto shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
                       disabled={busy}
-                      onClick={() => void unlink(item.slave)}
+                      onClick={() => void unlink(item.slave, item.master)}
                     >
                       <Unlink2 className="mr-1.5 h-3.5 w-3.5" />
                       {t('accounts.relations.unlink')}

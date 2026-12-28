@@ -429,6 +429,7 @@ export const enUS: Record<TranslationKey, string> = {
   'help.keyLabel': 'Entry Name',
   'help.keyPlaceholder': 'e.g. trpg-rules',
   'help.contentLabel': 'Help Content',
+  'help.generated': 'This entry is generated from decks and cannot be edited directly.',
   'help.save': 'Save Entry',
   'help.selectEmpty': 'Select or create a help entry',
   'help.discardConfirm': 'Current entry has unsaved changes. Discard?',
@@ -612,6 +613,7 @@ export const switchSections: Record<SwitchSectionKey, string> = {
 
 export const switchLabels: Record<SwitchLabelKey, string> = {
   globalEnable: 'Global Switch',
+  initLazyLoad: 'Load Data on Demand',
   userConfigCount: 'User Record Flush Count',
   pulseInterval: 'Heartbeat Interval (s)',
   autoAcceptGroupAdd: 'Auto-Accept Group Invites',
@@ -647,6 +649,7 @@ export const switchNotes: Record<SwitchNoteKey, string> = {
   globalEnable: 'Global master switch.\nUnused in current version; usually no need to change.',
   forceMarkdownReply:
     'Use Markdown replies (0: Off, 1: On; default 0).\nSends all OlivaDiceCore replies as Markdown on QQ Official Bot while keeping existing safeguards.\nQQ Official Bot only; other platforms remain plain text.',
+  initLazyLoad: 'Global only. Changes take effect the next time plugins reload.',
   userConfigCount: 'Flush cycle counter for user records. Usually no need to change.',
   pulseInterval: 'Heartbeat push interval in seconds. Usually no need to change.',
   autoAcceptGroupAdd: 'Auto-accept group invitations.\n0: Disabled\n1: Enabled',
@@ -778,6 +781,8 @@ export const backendExact: Record<BackendExactKey, string> = {
   '帮助文档必须是 JSON 对象': 'Help docs must be a JSON object',
   帮助文档条目过多: 'Too many help doc entries',
   帮助词条格式无效: 'Invalid help entry format',
+  '此帮助词条由牌堆自动生成，不能直接修改':
+    'This entry is generated from decks and cannot be edited directly.',
   只能删除自定义词条: 'Only custom help entries can be deleted',
   牌堆模块未加载: 'Deck module is not loaded',
   敏感词模块未加载: 'Content filter module is not loaded',
