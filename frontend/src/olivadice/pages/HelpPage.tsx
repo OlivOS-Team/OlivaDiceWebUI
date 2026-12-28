@@ -31,6 +31,7 @@ type HelpSummary = {
 };
 
 type HelpListResponse = {
+  revision: string;
   total: number;
   shown: number;
   page: number;
@@ -106,6 +107,7 @@ export function HelpPage({
   const loadSeqRef = React.useRef(0);
   const itemSeqRef = React.useRef(0);
   const itemCacheRef = React.useRef<Map<string, HelpDoc>>(new Map());
+  const [revision, setRevision] = React.useState('');
   const mountedRef = React.useRef(true);
   const botRef = React.useRef(bot);
   const selectedRef = React.useRef(selected);
@@ -169,6 +171,8 @@ export function HelpPage({
         if (seq !== loadSeqRef.current || !mountedRef.current || botRef.current !== requestBot) {
           return null;
         }
+        itemCacheRef.current.clear();
+        setRevision(result.revision);
         setItems(result.items);
         setTotal(result.total);
         setShown(result.shown);
@@ -385,7 +389,7 @@ export function HelpPage({
         bot: requestBot,
         key,
         value: draft,
-        ...(isCreating ? { create: true } : {}),
+        ...(isCreating ? { create: true } : { expected: activeDoc?.value }),
       });
       notify(t('help.saved'), { kind: 'success' });
       if (!mountedRef.current || botRef.current !== requestBot) return;
@@ -431,7 +435,12 @@ export function HelpPage({
     if (!mountedRef.current || botRef.current !== requestBot) return;
     setBusy(true);
     try {
-      await api('/api/help', token, { bot: requestBot, key: targetKey, action: 'delete' });
+      await api('/api/help', token, {
+        bot: requestBot,
+        key: targetKey,
+        action: 'delete',
+        expected: activeDoc.value,
+      });
       notify(t('help.deleted'), { kind: 'success' });
       if (!mountedRef.current || botRef.current !== requestBot) return;
       itemCacheRef.current.delete(targetKey);
@@ -489,7 +498,12 @@ export function HelpPage({
         if (!mountedRef.current || botRef.current !== requestBot) return;
         setBusy(true);
         try {
-          await api('/api/help/manage', token, { bot: requestBot, action: 'import', data });
+          await api('/api/help/manage', token, {
+            bot: requestBot,
+            action: 'import',
+            data,
+            revision,
+          });
           notify(t('help.imported'), { kind: 'success' });
           if (!mountedRef.current || botRef.current !== requestBot) return;
           itemCacheRef.current.clear();
@@ -746,8 +760,12 @@ export function HelpPage({
                     >
                       {t('help.contentLabel')}
                     </label>
+                    {activeDoc?.readOnly && (
+                      <p className="mb-2 text-xs text-muted-foreground">{t('help.generated')}</p>
+                    )}
                     <Textarea
                       id="help-content"
+                      readOnly={activeDoc?.readOnly}
                       className="min-h-[240px] flex-1 resize-y leading-6 sm:min-h-[350px]"
                       value={draft}
                       maxLength={HELP_LIMIT}
@@ -756,7 +774,7 @@ export function HelpPage({
                   </div>
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3.5">
                     <div>
-                      {activeDoc?.custom && !creating && (
+                      {activeDoc?.custom && !activeDoc.readOnly && !creating && (
                         <Button
                           type="button"
                           variant="outline"
@@ -772,7 +790,9 @@ export function HelpPage({
                     <Button
                       type="button"
                       onClick={() => void save()}
-                      disabled={busy || (!creating && draft === activeDoc?.value)}
+                      disabled={
+                        busy || activeDoc?.readOnly || (!creating && draft === activeDoc?.value)
+                      }
                     >
                       <Save className="mr-1.5 h-4 w-4" />
                       {t('help.save')}

@@ -103,12 +103,22 @@ def _commit_deck_locked(proc, bot, target, kind, name, raw, verify=False, resour
     core = service._core()
     target.parent.mkdir(parents=True, exist_ok=True)
     old = target.read_bytes() if target.exists() else None
-    temporary = target.with_name(target.name + '.webui-upload')
+    temporary = target.with_name(target.name + '.webui-upload.tmp')
     written_resources = []
     try:
         temporary.write_bytes(raw)
         os.replace(temporary, target)
+    finally:
+        temporary.unlink(missing_ok=True)
+    try:
         core.drawCard.reloadDeck()
+        check_loaded = getattr(getattr(core, 'resourceCache', None), 'checkLoaded', None)
+        if callable(check_loaded):
+            # 坏文件可能保留旧索引，不能仅凭同名牌堆的 groups 判定新文件有效。
+            try:
+                check_loaded(bot, KINDS[kind][0], name)
+            except ValueError as exc:
+                raise _DeckVerifyError(str(exc)) from exc
         groups = _loaded_groups(proc, bot, name)
         if verify and not groups:
             raise _DeckVerifyError('下载内容不是可加载的牌堆，已自动回滚')
@@ -121,7 +131,6 @@ def _commit_deck_locked(proc, bot, target, kind, name, raw, verify=False, resour
                 written_resources.append((path, previous))
                 path.write_bytes(content)
     except Exception:
-        temporary.unlink(missing_ok=True)
         for path, previous in reversed(written_resources):
             try:
                 if previous is None:
@@ -130,29 +139,34 @@ def _commit_deck_locked(proc, bot, target, kind, name, raw, verify=False, resour
                     path.write_bytes(previous)
             except OSError:
                 pass
-        if old is None:
-            target.unlink(missing_ok=True)
-        else:
-            target.write_bytes(old)
-        try:
-            core.drawCard.reloadDeck()
-        except Exception:
-            pass
+        _restore_deck(core, target, old)
         raise
     return {'name': name, 'kind': kind, 'scope': bot, 'groups': groups or []}
+
+
+def _restore_deck(core, target, old):
+    if old is None:
+        target.unlink(missing_ok=True)
+    else:
+        atomic = getattr(getattr(core, 'lazyDataStore', None), 'atomicBytes', None)
+        if callable(atomic):
+            atomic(str(target), old)
+        else:
+            target.write_bytes(old)
+    core.drawCard.reloadDeck()
 
 
 def install_file(proc, bot, kind, name, raw, verify=False):
     _scope(proc, bot)
     target = _validate_deck_upload(bot, kind, name, raw)
-    with service.LOCK:
+    with service.LOCK, service._io_lock():
         return _commit_deck_locked(proc, bot, target, kind, name, raw, verify=verify)
 
 
 def remove_file(proc, bot, kind, name):
     _scope(proc, bot)
     target = _target(bot, kind, name)
-    with service.LOCK:
+    with service.LOCK, service._io_lock():
         if not target.is_file():
             raise service.InvalidInput('牌堆文件不存在')
         old = target.read_bytes()
@@ -160,7 +174,7 @@ def remove_file(proc, bot, kind, name):
         try:
             service._core().drawCard.reloadDeck()
         except Exception:
-            target.write_bytes(old)
+            _restore_deck(service._core(), target, old)
             raise
         return True
 
@@ -394,7 +408,7 @@ def market_install(proc, bot, kind, name):
             last_error = service.InvalidInput(limit_message)
             continue
         try:
-            with service.LOCK:
+            with service.LOCK, service._io_lock():
                 return _commit_deck_locked(
                     proc, bot, target, kind, deck_filename, data, verify=True, resources=resource_files
                 )

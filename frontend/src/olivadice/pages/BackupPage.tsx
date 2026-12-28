@@ -101,6 +101,7 @@ export function BackupPage({ token, notify, onDirtyChange }: Props) {
     try {
       const value = await api<{ value: BackupState }>('/api/backup', token, {
         bot: 'unity',
+        expected: state?.settings,
         settings: {
           ...draft,
           passDay,
@@ -126,6 +127,7 @@ export function BackupPage({ token, notify, onDirtyChange }: Props) {
         action,
         data,
         key,
+        expected: state?.settings,
       });
       notify(t('backup.updated'), { kind: 'success' });
       if (!mountedRef.current) return;

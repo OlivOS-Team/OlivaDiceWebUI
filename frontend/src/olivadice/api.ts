@@ -35,6 +35,7 @@ export type Reply = {
 };
 export type RepliesResponse = { replies: Reply[]; reply_tools: ReplyTool[] };
 export type HelpDoc = {
+  readOnly: boolean;
   key: string;
   value: string;
   custom: boolean;

@@ -228,7 +228,7 @@ export function SettingsPage({ token, bot, notify }: Props) {
     const requestBot = bot;
     setBusy(true);
     try {
-      await api('/api/config', token, { bot: requestBot, action, data, key });
+      await api('/api/config', token, { bot: requestBot, action, data, key, expected: config });
       notify(t('settings.updated'), { kind: 'success' });
       if (!mountedRef.current || botRef.current !== requestBot) return;
       await load();
@@ -243,7 +243,12 @@ export function SettingsPage({ token, bot, notify }: Props) {
   const save = async (key: string, value: number) => {
     const requestBot = bot;
     try {
-      await api('/api/switches', token, { bot: requestBot, key, value });
+      await api('/api/switches', token, {
+        bot: requestBot,
+        key,
+        value,
+        expected: items.find(item => item.key === key)?.value,
+      });
       notify(t('settings.saved'), { kind: 'success' });
       if (!mountedRef.current || botRef.current !== requestBot) return;
       setItems(current => current.map(item => (item.key === key ? { ...item, value } : item)));

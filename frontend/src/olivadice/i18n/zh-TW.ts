@@ -412,6 +412,7 @@ export const zhTW: Record<TranslationKey, string> = {
   'help.keyLabel': '詞條名稱',
   'help.keyPlaceholder': '例如：跑團規則',
   'help.contentLabel': '說明內容',
+  'help.generated': '此說明詞條由牌堆自動產生，無法直接修改',
   'help.save': '儲存詞條',
   'help.selectEmpty': '請選擇或新增說明詞條',
   'help.discardConfirm': '目前詞條尚未儲存，確定放棄修改嗎？',
@@ -590,6 +591,7 @@ export const switchSections: Record<SwitchSectionKey, string> = {
 
 export const switchLabels: Record<SwitchLabelKey, string> = {
   globalEnable: '全域開關',
+  initLazyLoad: '啟動時按需載入',
   userConfigCount: '使用者紀錄寫入計數',
   pulseInterval: '心跳間隔（秒）',
   autoAcceptGroupAdd: '自動同意群組邀請',
@@ -625,6 +627,7 @@ export const switchNotes: Record<SwitchNoteKey, string> = {
   globalEnable: '全域開關\n目前版本未啟用，通常無需調整',
   forceMarkdownReply:
     '是否使用 Markdown 回覆詞\n0 關閉，1 開啟（預設 0）。\n開啟後 OlivaDiceCore 所有回覆在 QQ 官方機器人改以 Markdown 傳送，原有保護維持不變。\n僅對 QQ 官方機器人有效，其他平台仍為純文字。',
+  initLazyLoad: '僅適用於全域設定，變更後於下次重新載入外掛時生效。',
   userConfigCount: '使用者紀錄寫入循環計數器，通常無需調整',
   pulseInterval: '心跳回報頻率（秒），通常無需調整',
   autoAcceptGroupAdd: '自動同意群組邀請\n0 不自動同意\n1 自動同意',
@@ -735,6 +738,7 @@ export const backendExact: Record<BackendExactKey, string> = {
   '帮助文档必须是 JSON 对象': '說明文件必須是 JSON 物件',
   帮助文档条目过多: '說明文件詞條過多',
   帮助词条格式无效: '說明詞條格式無效',
+  '此帮助词条由牌堆自动生成，不能直接修改': '此說明詞條由牌堆自動產生，無法直接修改',
   只能删除自定义词条: '僅能刪除自訂詞條',
   牌堆模块未加载: '牌堆模組未載入',
   敏感词模块未加载: '敏感詞模組未載入',

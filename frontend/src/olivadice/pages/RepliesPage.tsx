@@ -41,6 +41,7 @@ type ReplySummary = {
 };
 
 type RepliesListResponse = {
+  revision: string;
   total: number;
   filtered: number;
   page: number;
@@ -115,6 +116,7 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
   const itemSeqRef = React.useRef(0);
   const modulesSeqRef = React.useRef(0);
   const itemCacheRef = React.useRef<Map<string, Reply>>(new Map());
+  const [revision, setRevision] = React.useState('');
   const mountedRef = React.useRef(true);
   const botRef = React.useRef(bot);
   const selectedRef = React.useRef(selected);
@@ -210,6 +212,8 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
         if (seq !== loadSeqRef.current || !mountedRef.current || botRef.current !== requestBot) {
           return null;
         }
+        itemCacheRef.current.clear();
+        setRevision(result.revision);
         setItems(result.items);
         setTotal(result.total);
         setFilteredCount(result.filtered);
@@ -449,7 +453,15 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
     const requestBot = bot;
     setBusy(true);
     try {
-      await api('/api/replies/manage', token, { bot: requestBot, action, data, key, value });
+      await api('/api/replies/manage', token, {
+        bot: requestBot,
+        action,
+        data,
+        key,
+        value,
+        revision,
+        expected: action === 'delete' ? activeReply?.value : undefined,
+      });
       notify(t('replies.updated'), { kind: 'success' });
       if (!mountedRef.current || botRef.current !== requestBot) return null;
       itemCacheRef.current.clear();
@@ -514,15 +526,18 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
     const targetNote = activeReply.note;
     setBusy(true);
     try {
-      const result = await api<{ value: string }>('/api/replies', token, {
+      const result = await api<{ value: string; revision: string }>('/api/replies', token, {
         bot: requestBot,
         key: targetKey,
+        expected: activeReply.value,
+        revision,
         value: draft,
       });
       notify(t('replies.saved'), { kind: 'success' });
       if (!mountedRef.current || botRef.current !== requestBot) return;
       const nextModified = targetDefault === null ? true : result.value !== targetDefault;
       const updatedReply: Reply = { ...activeReply, value: result.value, modified: nextModified };
+      setRevision(result.revision);
       itemCacheRef.current.set(targetKey, updatedReply);
       setActiveReply(updatedReply);
       setItems(current =>
@@ -551,14 +566,17 @@ export function RepliesPage({ token, bot, notify, onDirtyChange }: Props) {
     const targetNote = activeReply.note;
     setBusy(true);
     try {
-      const result = await api<{ value: string }>('/api/replies', token, {
+      const result = await api<{ value: string; revision: string }>('/api/replies', token, {
         bot: requestBot,
         key: targetKey,
+        expected: activeReply.value,
+        revision,
         action: 'reset',
       });
       notify(t('replies.resetDone'), { kind: 'success' });
       if (!mountedRef.current || botRef.current !== requestBot) return;
       const updatedReply: Reply = { ...activeReply, value: result.value, modified: false };
+      setRevision(result.revision);
       itemCacheRef.current.set(targetKey, updatedReply);
       setActiveReply(updatedReply);
       setItems(current =>
